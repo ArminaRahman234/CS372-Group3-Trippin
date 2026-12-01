@@ -1,4 +1,4 @@
-// routes for trips and their itinerary items
+// routes for trips, their itinerary items and their expenses
 // every response uses plain JSON: dates are "YYYY-MM-DD" strings and time is "HH:MM"
 const express = require('express');
 const prisma = require('../db');
@@ -23,6 +23,19 @@ function serializeTrip(trip) {
 
 const VALID_CATEGORIES = ['LODGING', 'TRANSPORTATION', 'MEALS', 'ACTIVITIES', 'SHOPPING', 'OTHER'];
 
+// largest value that fits in the Decimal(10, 2) amount column
+const MAX_AMOUNT = 99999999.99;
+
+// itinerary item type to use when an expense is also added to the itinerary
+const CATEGORY_TO_ITEM_TYPE = {
+  LODGING: 'Hotel',
+  TRANSPORTATION: 'Transportation',
+  MEALS: 'Food',
+  ACTIVITIES: 'Activity',
+  SHOPPING: 'Shopping',
+  OTHER: 'Activity',
+};
+
 function serializeExpense(expense) {
   return {
     ...expense,
@@ -35,6 +48,17 @@ const isDateString = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(
 const isTimeString = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const isNonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
 const numOrNull = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
+
+// only allow normal web links, so a stored "javascript:" url can never end up in an href
+function isHttpUrl(v) {
+  if (typeof v !== 'string') return false;
+  try {
+    const url = new URL(v);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 // pulls the trip fields we allow from the request body, checking them as we go
 // partial = true is used for PUT so only the fields that were sent get changed
@@ -56,6 +80,9 @@ function readTrip(body, partial) {
     if (body[key] !== undefined) {
       const n = numOrNull(body[key]);
       if (n !== null && !Number.isFinite(n)) return { error: `${key} must be a number` };
+      if (key === 'budget' && n !== null && (n < 0 || n > MAX_AMOUNT)) {
+        return { error: `budget must be between 0 and ${MAX_AMOUNT}` };
+      }
       data[key] = n;
     }
   }
@@ -112,6 +139,7 @@ function readExpense(body, partial) {
   if (body.amount !== undefined || !partial) {
     const n = Number(body.amount);
     if (!Number.isFinite(n) || n <= 0) return { error: 'amount must be a positive number' };
+    if (n > MAX_AMOUNT) return { error: `amount cannot be more than ${MAX_AMOUNT}` };
     data.amount = n;
   }
   if (body.category !== undefined) {
@@ -126,9 +154,31 @@ function readExpense(body, partial) {
     data.date = new Date(body.date);
   }
   if (body.receiptUrl !== undefined) {
-    data.receiptUrl = body.receiptUrl || null;
+    if (body.receiptUrl === null || body.receiptUrl === '') {
+      data.receiptUrl = null;
+    } else if (!isHttpUrl(body.receiptUrl)) {
+      return { error: 'receiptUrl must be an http(s) link' };
+    } else {
+      data.receiptUrl = body.receiptUrl.trim();
+    }
+  }
+  // null (or "") unlinks the expense; the route checks the item belongs to this trip
+  if (body.itineraryItemId !== undefined) {
+    if (body.itineraryItemId === null || body.itineraryItemId === '') {
+      data.itineraryItemId = null;
+    } else if (!isNonEmpty(body.itineraryItemId)) {
+      return { error: 'itineraryItemId must be a string' };
+    } else {
+      data.itineraryItemId = body.itineraryItemId;
+    }
   }
   return { data };
+}
+
+// an expense can only be linked to an itinerary item from the same trip
+async function itemBelongsToTrip(itemId, tripId) {
+  const item = await prisma.itineraryItem.findFirst({ where: { id: itemId, tripId } });
+  return item !== null;
 }
 
 // express 5 forwards rejected promises to the error handler, so no try/catch needed
@@ -209,6 +259,7 @@ router.put('/:id/items/:itemId', async (req, res) => {
   res.json(serializeItem(item));
 });
 
+// expenses linked to the item are kept; the schema just clears their itineraryItemId
 router.delete('/:id/items/:itemId', async (req, res) => {
   const existing = await prisma.itineraryItem.findFirst({
     where: { id: req.params.itemId, tripId: req.params.id },
@@ -229,12 +280,46 @@ router.get('/:id/expenses', async (req, res) => {
   res.json(expenses.map(serializeExpense));
 });
 
+// body can include itineraryItemId to link an existing item,
+// or addToItinerary: true to also create a new item for this expense
 router.post('/:id/expenses', async (req, res) => {
-  if (!(await findTrip(req.params.id))) return res.status(404).json({ error: 'Trip not found' });
-  const { data, error } = readExpense(req.body || {}, false);
+  const tripId = req.params.id;
+  if (!(await findTrip(tripId))) return res.status(404).json({ error: 'Trip not found' });
+
+  const body = req.body || {};
+  const { data, error } = readExpense(body, false);
   if (error) return res.status(400).json({ error });
-  const expense = await prisma.expense.create({ data: { ...data, tripId: req.params.id } });
-  res.status(201).json(serializeExpense(expense));
+
+  const addToItinerary = body.addToItinerary === true;
+  if (addToItinerary && data.itineraryItemId) {
+    return res.status(400).json({ error: 'Use either itineraryItemId or addToItinerary, not both' });
+  }
+  if (data.itineraryItemId && !(await itemBelongsToTrip(data.itineraryItemId, tripId))) {
+    return res.status(400).json({ error: 'itineraryItemId is not an item on this trip' });
+  }
+
+  if (!addToItinerary) {
+    const expense = await prisma.expense.create({ data: { ...data, tripId } });
+    return res.status(201).json(serializeExpense(expense));
+  }
+
+  // create the item and the expense together, so a failure never leaves only one of them saved
+  const { expense, item } = await prisma.$transaction(async (tx) => {
+    const item = await tx.itineraryItem.create({
+      data: {
+        title: data.description,
+        type: CATEGORY_TO_ITEM_TYPE[data.category || 'OTHER'],
+        location: '',
+        date: data.date,
+        time: '',
+        tripId,
+      },
+    });
+    const expense = await tx.expense.create({ data: { ...data, tripId, itineraryItemId: item.id } });
+    return { expense, item };
+  });
+
+  res.status(201).json({ ...serializeExpense(expense), itineraryItem: serializeItem(item) });
 });
 
 router.put('/:id/expenses/:expenseId', async (req, res) => {
@@ -244,6 +329,9 @@ router.put('/:id/expenses/:expenseId', async (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Expense not found' });
   const { data, error } = readExpense(req.body || {}, true);
   if (error) return res.status(400).json({ error });
+  if (data.itineraryItemId && !(await itemBelongsToTrip(data.itineraryItemId, req.params.id))) {
+    return res.status(400).json({ error: 'itineraryItemId is not an item on this trip' });
+  }
   const expense = await prisma.expense.update({ where: { id: existing.id }, data });
   res.json(serializeExpense(expense));
 });

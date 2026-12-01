@@ -3,12 +3,14 @@ import { Autocomplete } from "@react-google-maps/api";
 import { typeIcons } from "../services/api";
 
 
-export function ItineraryItem({ item, travel, itemExpense, onEdit, onDelete, onLogExpense }) { // display
-  const formattedExpense = itemExpense
+export function ItineraryItem({ item, travel, itemExpenses = [], onEdit, onDelete, onLogExpense }) { // display
+  // total of every expense linked to this item (usually one, e.g. a deposit + balance would be two)
+  const expenseTotal = itemExpenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
+  const formattedExpense = itemExpenses.length
     ? new Intl.NumberFormat("en-US", {
         style: "currency",
         currency: "USD",
-      }).format(Number(itemExpense.amount) || 0)
+      }).format(expenseTotal)
     : null;
 
   return (
@@ -21,6 +23,7 @@ export function ItineraryItem({ item, travel, itemExpense, onEdit, onDelete, onL
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             {formattedExpense && (
               <span
+                title={`${itemExpenses.length} expense${itemExpenses.length === 1 ? "" : "s"} logged`}
                 style={{
                   fontSize: "14px",
                   fontWeight: "700",
@@ -37,7 +40,7 @@ export function ItineraryItem({ item, travel, itemExpense, onEdit, onDelete, onL
             {onLogExpense && (
               <button
                 type="button"
-                onClick={() => onLogExpense(item, itemExpense)}
+                onClick={() => onLogExpense(item)}
                 style={{
                   border: "none",
                   background: "transparent",
@@ -47,7 +50,7 @@ export function ItineraryItem({ item, travel, itemExpense, onEdit, onDelete, onL
                   fontSize: "12px",
                 }}
               >
-                {itemExpense ? "Edit Expense" : "+ Expense"}
+                {itemExpenses.length === 1 ? "Edit Expense" : "+ Expense"}
               </button>
             )}
 
@@ -174,7 +177,8 @@ export function ItineraryForm({ isOpen, onClose, onSave, editingItem, activeTrip
   function handleSubmit(event) { // save the data
     event.preventDefault();
 
-    if (!form.title || !form.location || !form.date || !form.time) { // check for required input
+    // location and time are optional (items added from the Budget tab start without them)
+    if (!form.title.trim() || !form.date) { // check for required input
       alert("Please complete the required fields.");
       return;
     }
@@ -202,15 +206,18 @@ export function ItineraryForm({ isOpen, onClose, onSave, editingItem, activeTrip
       day: "numeric",
     });
 
-    const [hours, minutes] = form.time.split(":"); // time format
-    const timeDate = new Date();
+    let formattedTime = ""; // time format (left blank when no time was picked)
+    if (form.time) {
+      const [hours, minutes] = form.time.split(":");
+      const timeDate = new Date();
 
-    timeDate.setHours(hours, minutes);
+      timeDate.setHours(hours, minutes);
 
-    const formattedTime = timeDate.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+      formattedTime = timeDate.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    }
 
     const savedData = { // data storage
       id: editingItem?.id || Date.now(),
@@ -277,7 +284,7 @@ export function ItineraryForm({ isOpen, onClose, onSave, editingItem, activeTrip
           </label>
 
           <label>
-            Location *
+            Location
             {/*auto-suggest locations*/}
             <Autocomplete onLoad={onLoad} onPlaceChanged={onPlaceChanged}>
               <input
@@ -302,7 +309,7 @@ export function ItineraryForm({ isOpen, onClose, onSave, editingItem, activeTrip
             </label>
 
             <label>
-              Time *
+              Time
               <input
                 type="time"
                 name="time"

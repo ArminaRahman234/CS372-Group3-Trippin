@@ -22,6 +22,27 @@ export const expenseCategories = {
   OTHER: { label: "Other", icon: "🧾" },
 };
 
+// default expense category when logging an expense for an itinerary item
+export const itemTypeToExpenseCategory = {
+  Hotel: "LODGING",
+  Flight: "TRANSPORTATION",
+  Transportation: "TRANSPORTATION",
+  Food: "MEALS",
+  Activity: "ACTIVITIES",
+  Park: "ACTIVITIES",
+  Shopping: "SHOPPING",
+  "Saved Spot": "OTHER",
+};
+
+// today's date as "YYYY-MM-DD" in the user's own time zone
+// (toISOString() is UTC, which is already "tomorrow" on a US evening)
+export function todayDateString() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 async function request(path, options = {}) {
   let response;
 
@@ -115,6 +136,7 @@ function toApiExpense(expense) {
     category: expense.category,
     date: expense.rawDate || expense.date,
     receiptUrl: expense.receiptUrl || null,
+    itineraryItemId: expense.itineraryItemId || null,
   };
 }
 
@@ -162,10 +184,24 @@ export async function getExpenses(tripId) {
   return expenses.map(toUiExpense);
 }
 
-export async function createExpense(tripId, expenseData) {
-  return toUiExpense(
-    await request(`/trips/${tripId}/expenses`, { method: "POST", body: toApiExpense(expenseData) })
-  );
+// options.addToItinerary = true also creates a new itinerary item linked to the expense
+// returns { expense, item } where item is the new itinerary item (or null)
+export async function createExpense(tripId, expenseData, { addToItinerary = false } = {}) {
+  const body = toApiExpense(expenseData);
+  if (addToItinerary) {
+    body.addToItinerary = true;
+    body.itineraryItemId = null;
+  }
+
+  const { itineraryItem, ...saved } = await request(`/trips/${tripId}/expenses`, {
+    method: "POST",
+    body,
+  });
+
+  return {
+    expense: toUiExpense(saved),
+    item: itineraryItem ? toUiItem(itineraryItem) : null,
+  };
 }
 
 export async function updateExpense(tripId, expenseId, expenseData) {
