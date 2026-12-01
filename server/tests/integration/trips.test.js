@@ -165,7 +165,7 @@ describe('DELETE /api/trips/:id', () => {
   test('deletes the trip along with its items and expenses', async () => {
     const trip = await createTrip();
     await request(app).post(`/api/trips/${trip.id}/items`).send(validItem());
-    // there's no expense route yet, so add one straight to the database
+    // added straight to the database so this test only depends on the trip routes
     await prisma.expense.create({
       data: { tripId: trip.id, description: 'Train', amount: 52.5, date: new Date('2026-11-13') },
     });

@@ -180,7 +180,7 @@ To check the server is running, visit http://localhost:5000/api/health. To check
 | `npm run db:studio` | Opens Prisma Studio to browse the data in your browser |
 | `npm run db:reset` | Deletes all data and re-runs every migration |
 
-The schema lives in `server/prisma/schema.prisma` and has four tables: `User`, `Trip`, `ItineraryItem` and `Expense`. Deleting a trip also deletes its itinerary items and expenses.
+The schema lives in `server/prisma/schema.prisma` and has four tables: `User`, `Trip`, `ItineraryItem` and `Expense`. Deleting a trip also deletes its itinerary items and expenses. An expense can be linked to one itinerary item (`itineraryItemId`); deleting that item keeps the expense and just removes the link.
 
 Environment variables such as database credentials and Google Maps API keys should be stored in a `.env` file and should **not** be committed to GitHub.
 
@@ -206,12 +206,13 @@ The back-end uses **Jest** and **Supertest** for testing.
 
 Covered so far:
 
-* Trip CRUD endpoints
+* Trip CRUD endpoints, including the trip budget
 * Itinerary item CRUD endpoints
+* Expense CRUD endpoints, including links to itinerary items and "add to itinerary"
 * Input validation and error handling
 * Health checks and database interactions
 
-Still to come: budget and expense endpoint tests.
+The front-end uses **Vitest** and **React Testing Library**. Run `npm test` inside `client/`.
 
 Run these inside `server/`:
 

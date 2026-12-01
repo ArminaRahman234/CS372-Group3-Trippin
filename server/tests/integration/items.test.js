@@ -41,6 +41,13 @@ describe('POST /api/trips/:id/items', () => {
     });
   });
 
+  test('creates an item with no location or time', async () => {
+    const res = await request(app).post(itemsUrl(trip.id)).send(validItem({ location: undefined, time: '' }));
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ title: 'Millennium Park', location: '', time: '' });
+  });
+
   test('returns 404 for a missing trip', async () => {
     const res = await request(app).post(itemsUrl(missingId)).send(validItem());
 
