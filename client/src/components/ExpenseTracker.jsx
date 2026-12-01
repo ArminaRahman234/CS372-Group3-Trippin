@@ -1,5 +1,9 @@
 import { useState, useMemo, useEffect } from "react";
-import { expenseCategories } from "../services/api";
+import {
+  expenseCategories,
+  itemTypeToExpenseCategory,
+  todayDateString,
+} from "../services/api";
 
 const emptyExpenseForm = {
   description: "",
@@ -7,6 +11,7 @@ const emptyExpenseForm = {
   category: "MEALS",
   rawDate: "",
   receiptUrl: "",
+  itineraryItemId: "",
 };
 
 function formatCurrency(value) {
@@ -16,16 +21,26 @@ function formatCurrency(value) {
   }).format(value || 0);
 }
 
-const itemTypeToExpenseCategory = {
-  Hotel: "LODGING",
-  Flight: "TRANSPORTATION",
-  Transportation: "TRANSPORTATION",
-  Food: "MEALS",
-  Activity: "ACTIVITIES",
-  Park: "ACTIVITIES",
-  Shopping: "SHOPPING",
-  "Saved Spot": "OTHER",
-};
+// only render normal web links (the server checks this too)
+function isHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function expenseToForm(expense) {
+  return {
+    description: expense.description || "",
+    amount: expense.amount ?? "",
+    category: expense.category || "OTHER",
+    rawDate: expense.rawDate || "",
+    receiptUrl: expense.receiptUrl || "",
+    itineraryItemId: expense.itineraryItemId || "",
+  };
+}
 
 export default function ExpenseTracker({
   activeTrip,
@@ -40,8 +55,16 @@ export default function ExpenseTracker({
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
-  const [selectedItemId, setSelectedItemId] = useState("");
   const [formData, setFormData] = useState({ ...emptyExpenseForm });
+  const [addToItinerary, setAddToItinerary] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // look up itinerary items by id (expenses store the id of the item they belong to)
+  const itemsById = useMemo(() => {
+    const map = {};
+    for (const item of itineraryItems) map[item.id] = item;
+    return map;
+  }, [itineraryItems]);
 
   // Open automatically when triggered from an itinerary card's "+ Expense" button
   useEffect(() => {
@@ -49,25 +72,18 @@ export default function ExpenseTracker({
     if (prefilledExpense.existingExpense) {
       const exp = prefilledExpense.existingExpense;
       setEditingExpense(exp);
-      setSelectedItemId("");
-      setFormData({
-        description: exp.description || "",
-        amount: exp.amount ?? "",
-        category: exp.category || "OTHER",
-        rawDate: exp.rawDate || "",
-        receiptUrl: exp.receiptUrl || "",
-      });
+      setFormData(expenseToForm(exp));
     } else {
       setEditingExpense(null);
-      setSelectedItemId(prefilledExpense.itemId || "");
       setFormData({
+        ...emptyExpenseForm,
         description: prefilledExpense.description || "",
-        amount: "",
         category: prefilledExpense.category || "OTHER",
         rawDate: prefilledExpense.rawDate || activeTrip?.startDate || "",
-        receiptUrl: "",
+        itineraryItemId: prefilledExpense.itineraryItemId || "",
       });
     }
+    setAddToItinerary(false);
     setIsModalOpen(true);
     if (onClearPrefilledExpense) onClearPrefilledExpense();
   }, [prefilledExpense, activeTrip?.startDate, onClearPrefilledExpense]);
@@ -105,32 +121,37 @@ export default function ExpenseTracker({
         ? [...expenses]
         : expenses.filter((exp) => exp.category === selectedCategory);
 
+    // sort by date, then by the linked item's time (if any)
     const getSortKey = (exp) => {
-      const matchedItem = itineraryItems.find(
-        (item) =>
-          item.title.trim().toLowerCase() === exp.description.trim().toLowerCase() &&
-          item.rawDate === exp.rawDate
-      );
-      const timePart = matchedItem?.rawTime || "00:00";
+      const linkedItem = exp.itineraryItemId ? itemsById[exp.itineraryItemId] : null;
+      const timePart = linkedItem?.rawTime || "00:00";
       return `${exp.rawDate || ""}T${timePart}`;
     };
 
     return list.sort((a, b) => getSortKey(a).localeCompare(getSortKey(b)));
-  }, [expenses, selectedCategory, itineraryItems]);
+  }, [expenses, selectedCategory, itemsById]);
 
   function handleSelectItineraryItem(e) {
     const itemId = e.target.value;
-    setSelectedItemId(itemId);
-    if (!itemId) return;
 
-    const chosen = itineraryItems.find((item) => item.id === itemId);
+    if (!itemId) {
+      setFormData((prev) => ({ ...prev, itineraryItemId: "" }));
+      return;
+    }
+
+    const chosen = itemsById[itemId];
     if (!chosen) return;
 
+    setAddToItinerary(false);
     setFormData((prev) => ({
       ...prev,
-      description: chosen.title || prev.description,
-      category: itemTypeToExpenseCategory[chosen.type] || "OTHER",
-      rawDate: chosen.rawDate || prev.rawDate,
+      itineraryItemId: itemId,
+      // only fill in blanks when editing, so we don't overwrite what the user already typed
+      description: editingExpense ? prev.description || chosen.title : chosen.title || prev.description,
+      category: editingExpense
+        ? prev.category
+        : itemTypeToExpenseCategory[chosen.type] || "OTHER",
+      rawDate: editingExpense ? prev.rawDate || chosen.rawDate : chosen.rawDate || prev.rawDate,
     }));
   }
 
@@ -139,31 +160,24 @@ export default function ExpenseTracker({
       alert("Please create a trip first.");
       return;
     }
-    const defaultDate =
-      activeTrip.startDate || new Date().toISOString().slice(0, 10);
+    const defaultDate = activeTrip.startDate || todayDateString();
     setEditingExpense(null);
-    setSelectedItemId("");
+    setAddToItinerary(false);
     setFormData({ ...emptyExpenseForm, rawDate: defaultDate });
     setIsModalOpen(true);
   }
 
   function openEditModal(expense) {
     setEditingExpense(expense);
-    setSelectedItemId("");
-    setFormData({
-      description: expense.description || "",
-      amount: expense.amount ?? "",
-      category: expense.category || "OTHER",
-      rawDate: expense.rawDate || "",
-      receiptUrl: expense.receiptUrl || "",
-    });
+    setAddToItinerary(false);
+    setFormData(expenseToForm(expense));
     setIsModalOpen(true);
   }
 
   function closeModal() {
     setIsModalOpen(false);
     setEditingExpense(null);
-    setSelectedItemId("");
+    setAddToItinerary(false);
     setFormData({ ...emptyExpenseForm });
   }
 
@@ -174,6 +188,8 @@ export default function ExpenseTracker({
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (isSaving) return;
+
     if (!formData.description.trim()) {
       alert("Please enter an expense description.");
       return;
@@ -187,18 +203,40 @@ export default function ExpenseTracker({
       alert("Please select a date for this expense.");
       return;
     }
+    const receiptUrl = formData.receiptUrl.trim();
+    if (receiptUrl && !isHttpUrl(receiptUrl)) {
+      alert("Receipt link must start with http:// or https://");
+      return;
+    }
 
-    await onSaveExpense(
+    // a new itinerary item has to fall inside the trip, same rule as the itinerary form
+    const willAddToItinerary = !editingExpense && !formData.itineraryItemId && addToItinerary;
+    if (willAddToItinerary && activeTrip?.startDate && activeTrip?.endDate) {
+      if (formData.rawDate < activeTrip.startDate || formData.rawDate > activeTrip.endDate) {
+        alert(
+          `To add this to the itinerary, the date must be within the trip (${activeTrip.startDate} to ${activeTrip.endDate}).`
+        );
+        return;
+      }
+    }
+
+    setIsSaving(true);
+    const saved = await onSaveExpense(
       {
         description: formData.description.trim(),
         amount: amt,
         category: formData.category,
         rawDate: formData.rawDate,
-        receiptUrl: formData.receiptUrl.trim() || null,
+        receiptUrl: receiptUrl || null,
+        itineraryItemId: formData.itineraryItemId || null,
       },
-      editingExpense?.id || null
+      editingExpense?.id || null,
+      { addToItinerary: willAddToItinerary }
     );
-    closeModal();
+    setIsSaving(false);
+
+    // keep the form open (with what the user typed) if saving failed
+    if (saved) closeModal();
   }
 
   return (
@@ -326,12 +364,9 @@ export default function ExpenseTracker({
           </p>
         ) : (
           filteredExpenses.map((expense) => {
-            const matchedItem = itineraryItems.find(
-              (item) =>
-                item.title.trim().toLowerCase() ===
-                  expense.description.trim().toLowerCase() &&
-                item.rawDate === expense.rawDate
-            );
+            const linkedItem = expense.itineraryItemId
+              ? itemsById[expense.itineraryItemId]
+              : null;
 
             return (
               <div className="itinerary-card" key={expense.id}>
@@ -342,8 +377,11 @@ export default function ExpenseTracker({
                   <h4>{expense.description}</h4>
                   <div className="item-details">
                     <span>📅 {expense.date}</span>
-                    {matchedItem?.time && <span>🕐 {matchedItem.time}</span>}
-                    {expense.receiptUrl && (
+                    {linkedItem?.time && <span>🕐 {linkedItem.time}</span>}
+                    {linkedItem && linkedItem.title !== expense.description && (
+                      <span>📌 {linkedItem.title}</span>
+                    )}
+                    {expense.receiptUrl && isHttpUrl(expense.receiptUrl) && (
                       <a
                         href={expense.receiptUrl}
                         target="_blank"
@@ -356,34 +394,34 @@ export default function ExpenseTracker({
                   </div>
                 </div>
 
-              <div className="expense-card-right">
-                <span className="expense-amount-badge">
-                  {formatCurrency(expense.amount)}
-                </span>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button
-                    type="button"
-                    className="cancel-button"
-                    style={{ padding: "6px 12px", fontSize: "12px" }}
-                    onClick={() => openEditModal(expense)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="cancel-button"
-                    style={{
-                      padding: "6px 12px",
-                      fontSize: "12px",
-                      color: "#ef4444",
-                    }}
-                    onClick={() => onDeleteExpense(expense.id)}
-                  >
-                    Delete
-                  </button>
+                <div className="expense-card-right">
+                  <span className="expense-amount-badge">
+                    {formatCurrency(expense.amount)}
+                  </span>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="cancel-button"
+                      style={{ padding: "6px 12px", fontSize: "12px" }}
+                      onClick={() => openEditModal(expense)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="cancel-button"
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: "12px",
+                        color: "#ef4444",
+                      }}
+                      onClick={() => onDeleteExpense(expense.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
             );
           })
         )}
@@ -413,14 +451,14 @@ export default function ExpenseTracker({
             </div>
 
             <form onSubmit={handleSubmit}>
-                {!editingExpense && itineraryItems.length > 0 && (
+              {itineraryItems.length > 0 && (
                 <label>
                   Link to Itinerary Item (Optional)
                   <select
-                    value={selectedItemId}
+                    value={formData.itineraryItemId}
                     onChange={handleSelectItineraryItem}
                   >
-                    <option value="">-- Custom / General Expense --</option>
+                    <option value="">-- Not linked to an itinerary item --</option>
                     {itineraryItems.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.icon} {item.title} ({item.date})
@@ -448,6 +486,7 @@ export default function ExpenseTracker({
                     type="number"
                     name="amount"
                     min="0.01"
+                    max="99999999.99"
                     step="0.01"
                     value={formData.amount}
                     onChange={handleChange}
@@ -494,6 +533,18 @@ export default function ExpenseTracker({
                 </label>
               </div>
 
+              {/* opt-in: only new expenses that aren't already linked to an item */}
+              {!editingExpense && !formData.itineraryItemId && (
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={addToItinerary}
+                    onChange={(e) => setAddToItinerary(e.target.checked)}
+                  />
+                  Also add this to my itinerary
+                </label>
+              )}
+
               <div className="modal-actions">
                 <button
                   type="button"
@@ -502,8 +553,8 @@ export default function ExpenseTracker({
                 >
                   Cancel
                 </button>
-                <button type="submit" className="submit-button">
-                  {editingExpense ? "Save Changes" : "Add Expense"}
+                <button type="submit" className="submit-button" disabled={isSaving}>
+                  {isSaving ? "Saving..." : editingExpense ? "Save Changes" : "Add Expense"}
                 </button>
               </div>
             </form>

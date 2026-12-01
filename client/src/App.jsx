@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import "./App.css";
 import TripForm from "./components/TripForm";
 import { ItineraryItem, ItineraryForm } from "./components/ItineraryForm";
@@ -21,6 +21,7 @@ import {
   createExpense,
   updateExpense,
   deleteExpense,
+  itemTypeToExpenseCategory,
 } from "./services/api";
 
 // shown only while there are no saved trips
@@ -31,7 +32,7 @@ const placeholderTrip = {
   destination: "Destination",
   startDate: "",
   endDate: "",
-  budget: null
+  budget: null,
 };
 
 const emptyTrip = {
@@ -40,13 +41,14 @@ const emptyTrip = {
   destination: "",
   startDate: "",
   endDate: "",
-  budget: ""
+  budget: "",
 };
 
 function App() {
   const [trips, setTrips] = useState([]);
   const [activeTripId, setActiveTripId] = useState(null);
   const [items, setItems] = useState([]);
+  const [expenses, setExpenses] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -75,7 +77,7 @@ function App() {
     };
   }, []);
 
-  // load the itinerary whenever the selected trip changes
+  // load the itinerary and expenses whenever the selected trip changes
   useEffect(() => {
     if (!activeTrip.id) {
       setItems([]);
@@ -111,7 +113,6 @@ function App() {
   const [isEditingTrip, setIsEditingTrip] = useState(false);
   const [tripDraft, setTripDraft] = useState({...emptyTrip});
 
-  const [expenses, setExpenses] = useState([]);
   const [activeTab, setActiveTab] = useState("trips"); // "trips" | "budget"
   const [prefilledExpense, setPrefilledExpense] = useState(null);
   const [shareCopied, setShareCopied] = useState(false);
@@ -176,45 +177,30 @@ function App() {
     }
   }
 
-  const itemTypeToCategory = {
-    Hotel: "LODGING",
-    Flight: "TRANSPORTATION",
-    Transportation: "TRANSPORTATION",
-    Food: "MEALS",
-    Activity: "ACTIVITIES",
-    Park: "ACTIVITIES",
-    Shopping: "SHOPPING",
-    "Saved Spot": "OTHER",
-  };
+  // stable so ExpenseTracker's effect doesn't re-run on every render
+  const clearPrefilledExpense = useCallback(() => setPrefilledExpense(null), []);
 
-  const expenseCategoryToItemType = {
-    LODGING: "Hotel",
-    TRANSPORTATION: "Transportation",
-    MEALS: "Food",
-    ACTIVITIES: "Activity",
-    SHOPPING: "Shopping",
-    OTHER: "Saved Spot",
-  };
+  // expenses grouped by the itinerary item they are linked to
+  const expensesByItemId = useMemo(() => {
+    const groups = {};
+    for (const exp of expenses) {
+      if (!exp.itineraryItemId) continue;
+      if (!groups[exp.itineraryItemId]) groups[exp.itineraryItemId] = [];
+      groups[exp.itineraryItemId].push(exp);
+    }
+    return groups;
+  }, [expenses]);
 
-  function findItemExpense(item) {
-    return (
-      expenses.find(
-        (exp) =>
-          exp.description.trim().toLowerCase() === item.title.trim().toLowerCase() &&
-          exp.rawDate === item.rawDate
-      ) || null
-    );
-  }
-
-  function handleLogItemExpense(item, existingExpense = null) {
-    const matched = existingExpense || findItemExpense(item);
-    if (matched) {
-      setPrefilledExpense({ existingExpense: matched });
+  // "+ Expense" / "Edit Expense" on an itinerary card
+  function handleLogItemExpense(item) {
+    const linked = expensesByItemId[item.id] || [];
+    if (linked.length === 1) {
+      setPrefilledExpense({ existingExpense: linked[0] });
     } else {
       setPrefilledExpense({
-        itemId: item.id,
+        itineraryItemId: item.id,
         description: item.title,
-        category: itemTypeToCategory[item.type] || "OTHER",
+        category: itemTypeToExpenseCategory[item.type] || "OTHER",
         rawDate: item.rawDate || activeTrip.startDate || "",
       });
     }
@@ -270,15 +256,20 @@ function App() {
     try {
       await deleteItineraryItem(activeTrip.id, itemId);
       setItems((prev) => prev.filter((item) => item.id !== itemId));
+      // the server keeps linked expenses and clears their link, so mirror that here
+      setExpenses((prev) =>
+        prev.map((exp) => (exp.itineraryItemId === itemId ? { ...exp, itineraryItemId: null } : exp))
+      );
     } catch (err) {
       alert(`Unable to delete this item: ${err.message}`);
     }
   }
 
-  async function handleSaveExpense(expenseData, expenseId = null) {
+  // returns true when the expense was saved, so the form knows whether it can close
+  async function handleSaveExpense(expenseData, expenseId = null, { addToItinerary = false } = {}) {
     if (!activeTrip.id) {
       alert("Please create a trip first.");
-      return;
+      return false;
     }
 
     try {
@@ -286,34 +277,16 @@ function App() {
         const saved = await updateExpense(activeTrip.id, expenseId, expenseData);
         setExpenses((prev) => prev.map((exp) => (exp.id === saved.id ? saved : exp)));
       } else {
-        const saved = await createExpense(activeTrip.id, expenseData);
-        setExpenses((prev) => [saved, ...prev]);
-
-        // Also create a matching itinerary item if one doesn't already exist
-        const alreadyInItinerary = items.some(
-          (item) =>
-            item.title.trim().toLowerCase() === expenseData.description.trim().toLowerCase() &&
-            item.rawDate === expenseData.rawDate
-        );
-
-        if (!alreadyInItinerary) {
-          const itemType = expenseCategoryToItemType[expenseData.category] || "Activity";
-          const newItem = await createItineraryItem(activeTrip.id, {
-            title: expenseData.description,
-            type: itemType,
-            location: "",
-            lat: null,
-            lng: null,
-            rawDate: expenseData.rawDate,
-            rawTime: "",
-            notes: "",
-          });
-          setItems((prev) => [...prev, newItem]);
-        }
+        // the server creates the expense and (optionally) its itinerary item in one transaction
+        const { expense, item } = await createExpense(activeTrip.id, expenseData, { addToItinerary });
+        setExpenses((prev) => [expense, ...prev]);
+        if (item) setItems((prev) => [...prev, item]);
       }
       setErrorMessage("");
+      return true;
     } catch (err) {
       alert(`Unable to save this expense: ${err.message}`);
+      return false;
     }
   }
 
@@ -697,7 +670,7 @@ function App() {
                           key={item.id}
                           item={item}
                           travel={travelTimes[item.id]}
-                          itemExpense={findItemExpense(item)}
+                          itemExpenses={expensesByItemId[item.id] || []}
                           onEdit={handleEditItem}
                           onDelete={handleDeleteItem}
                           onLogExpense={handleLogItemExpense}
@@ -715,7 +688,7 @@ function App() {
             expenses={expenses}
             itineraryItems={sortedItems}
             prefilledExpense={prefilledExpense}
-            onClearPrefilledExpense={() => setPrefilledExpense(null)}
+            onClearPrefilledExpense={clearPrefilledExpense}
             onSaveExpense={handleSaveExpense}
             onDeleteExpense={handleDeleteExpense}
             onEditTripBudget={handleEditTrip}
