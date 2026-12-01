@@ -16,4 +16,12 @@ const validItem = (overrides = {}) => ({
   ...overrides,
 });
 
-module.exports = { validTrip, validItem };
+const validExpense = (overrides = {}) => ({
+  description: 'Palmer House',
+  amount: 320.5,
+  category: 'LODGING',
+  date: '2026-11-13',
+  ...overrides,
+});
+
+module.exports = { validTrip, validItem, validExpense };

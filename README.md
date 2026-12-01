@@ -206,12 +206,13 @@ The back-end uses **Jest** and **Supertest** for testing.
 
 Covered so far:
 
-* Trip CRUD endpoints
+* Trip CRUD endpoints, including the trip budget
 * Itinerary item CRUD endpoints
+* Expense CRUD endpoints, including links to itinerary items and "add to itinerary"
 * Input validation and error handling
 * Health checks and database interactions
 
-Still to come: budget and expense endpoint tests.
+The front-end uses **Vitest** and **React Testing Library**. Run `npm test` inside `client/`.
 
 Run these inside `server/`:
 
