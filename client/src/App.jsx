@@ -11,6 +11,8 @@ import {
   addTrip,
   updateTrip,
   deleteTrip,
+  shareTrip,
+  getSharedTrip,
   getItineraryItems,
   createItineraryItem,
   updateItineraryItem,
@@ -42,7 +44,16 @@ const emptyTrip = {
   budget: "",
 };
 
+// "/shared/<token>" opens a read-only view of a shared trip instead of the planner
+function readSharedToken() {
+  const match = window.location.pathname.match(/^\/shared\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 function App() {
+  const [sharedToken] = useState(readSharedToken);
+  const isSharedView = Boolean(sharedToken);
+
   const [trips, setTrips] = useState([]);
   const [activeTripId, setActiveTripId] = useState(null);
   const [items, setItems] = useState([]);
@@ -56,7 +67,9 @@ function App() {
     trips.find((trip) => trip.id === activeTripId) || trips[trips.length - 1] || placeholderTrip;
 
   // load every saved trip from the API once on startup
+  // (not on a shared link: that page only shows the one shared trip)
   useEffect(() => {
+    if (isSharedView) return;
     let cancelled = false;
 
     getTrips()
@@ -73,7 +86,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isSharedView]);
 
   // load the itinerary and expenses whenever the selected trip changes
   useEffect(() => {
@@ -113,6 +126,61 @@ function App() {
 
   const [activeTab, setActiveTab] = useState("trips"); // "trips" | "budget"
   const [prefilledExpense, setPrefilledExpense] = useState(null);
+  const [shareCopied, setShareCopied] = useState(false);
+
+  const [sharedTrip, setSharedTrip] = useState(null);
+  const [sharedItems, setSharedItems] = useState([]);
+  const [sharedLoading, setSharedLoading] = useState(Boolean(sharedToken));
+  const [sharedError, setSharedError] = useState("");
+
+  useEffect(() => {
+    if (!sharedToken) return;
+    let cancelled = false;
+
+    getSharedTrip(sharedToken)
+      .then(({ trip, items: loadedItems }) => {
+        if (!cancelled) {
+          setSharedTrip(trip);
+          setSharedItems(loadedItems);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSharedError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setSharedLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sharedToken]);
+
+  async function handleShareTrip() {
+    if (!hasSavedTrip) {
+      alert("Please create a trip first.");
+      return;
+    }
+
+    try {
+      const { shareToken } = await shareTrip(activeTrip.id);
+      setTrips((prev) =>
+        prev.map((trip) =>
+          trip.id === activeTrip.id ? { ...trip, shareToken } : trip
+        )
+      );
+      const shareUrl = `${window.location.origin}/shared/${shareToken}`;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareCopied(true);
+        setTimeout(() => setShareCopied(false), 3000);
+      } else {
+        window.prompt("Copy this view-only share link:", shareUrl);
+      }
+    } catch (err) {
+      alert(`Unable to share this trip: ${err.message}`);
+    }
+  }
 
   // stable so ExpenseTracker's effect doesn't re-run on every render
   const clearPrefilledExpense = useCallback(() => setPrefilledExpense(null), []);
@@ -144,12 +212,14 @@ function App() {
     setActiveTab("budget");
   }
 
-  const sortedItems = useMemo(() => [...items].sort((a, b) => { // sort itenary items list by date, then time
+  const displayedItems = isSharedView ? sharedItems : items;
+
+  const sortedItems = useMemo(() => [...displayedItems].sort((a, b) => { // sort itenary items list by date, then time
     const dateA = a.rawDate ? new Date(`${a.rawDate}T${a.rawTime || "00:00"}`) : new Date(a.date);
     const dateB = b.rawDate ? new Date(`${b.rawDate}T${b.rawTime || "00:00"}`) : new Date(b.date);
 
     return dateA - dateB;
-  }), [items]);
+  }), [displayedItems]);
 
   const travelTimes = useTravelTimes(sortedItems);
 
@@ -353,6 +423,84 @@ function App() {
     setShowItemModal(true);
   }
 
+  if (isSharedView) {
+    return (
+      <div className="app">
+        <header className="navbar">
+          <div className="logo">Trippin</div>
+          <nav>
+            <span style={{ color: "#4f46e5", fontWeight: 600 }}>
+              View-Only Shared Itinerary
+            </span>
+          </nav>
+        </header>
+
+        <main className="container">
+          {sharedLoading && (
+            <p style={{ color: "#64748b" }}>Loading shared itinerary...</p>
+          )}
+          {sharedError && <p style={{ color: "#ef4444" }}>{sharedError}</p>}
+
+          {sharedTrip && (
+            <>
+              <section className="trip-header">
+                <div>
+                  <p className="eyebrow">SHARED TRIP · VIEW ONLY</p>
+                  <h1>{sharedTrip.title}</h1>
+                  <p className="route">
+                    {`${sharedTrip.startLocation} → ${sharedTrip.destination}`}
+                  </p>
+                  <p className="dates">
+                    {sharedTrip.startDate
+                      ? `${sharedTrip.startDate} – ${sharedTrip.endDate}`
+                      : ""}
+                  </p>
+                </div>
+              </section>
+
+              <section className="itinerary-section">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">TRIP SCHEDULE</p>
+                    <h2>Itinerary</h2>
+                  </div>
+                </div>
+
+                <MapContainer
+                  activeTrip={sharedTrip}
+                  itineraryItems={sortedItems}
+                />
+
+                <div className="timeline">
+                  {Object.keys(groupedItems).length === 0 ? (
+                    <p style={{ color: "#64748b" }}>
+                      No itinerary items added yet for this trip.
+                    </p>
+                  ) : (
+                    Object.entries(groupedItems).map(([date, dayItems]) => (
+                      <div className="day" key={date}>
+                        <h3>{date}</h3>
+                        <div className="day-items">
+                          {dayItems.map((item) => (
+                            <ItineraryItem
+                              key={item.id}
+                              item={item}
+                              travel={travelTimes[item.id]}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            </>
+          )}
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="app">
       <header className="navbar">
@@ -444,6 +592,15 @@ function App() {
               >
                 {activeTrip.isBookmarked ? "♥ Saved" : "♡ Save Trip"}
               </button>
+
+              {hasSavedTrip && (
+                <button
+                  className="save-button"
+                  onClick={handleShareTrip}
+                >
+                  {shareCopied ? "✓ Link Copied!" : "🔗 Share Trip"}
+                </button>
+              )}
             </div>
 
             {hasSavedTrip && (

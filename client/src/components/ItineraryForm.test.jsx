@@ -59,6 +59,13 @@ describe('ItineraryItem', () => {
     expect(onDelete).toHaveBeenCalledWith('item-1')
   })
 
+  it('is read-only when no handlers are passed (shared links)', () => {
+    render(<ItineraryItem item={uiItem} />)
+
+    expect(screen.getByRole('heading', { name: 'Millennium Park' })).toBeInTheDocument()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('leaves out the time and location when the item has none', () => {
     render(<ItineraryItem item={{ ...uiItem, time: '', location: '' }} onEdit={vi.fn()} onDelete={vi.fn()} />)
 

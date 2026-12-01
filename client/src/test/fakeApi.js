@@ -33,7 +33,8 @@ export function fakeApi({ trips = [], items = {}, expenses = {} } = {}) {
   let nextId = 1
 
   const fetchMock = vi.fn(async (url, { method = 'GET', body } = {}) => {
-    // "/api/trips/:tripId/items/:itemId" or "/api/trips/:tripId/expenses/:expenseId"
+    // "/api/trips/:tripId/items/:itemId", "/api/trips/:tripId/expenses/:expenseId",
+    // "/api/trips/:tripId/share" or "/api/trips/shared/:token"
     const [, , , tripId, child, childId] = url.split('/')
     const data = body ? normalizeTrip(JSON.parse(body)) : undefined
 
@@ -42,6 +43,21 @@ export function fakeApi({ trips = [], items = {}, expenses = {} } = {}) {
       const trip = { id: `new-${nextId++}`, isBookmarked: false, budget: null, ...data }
       db.trips.push(trip)
       return reply(201, trip)
+    }
+
+    // public view-only link: no ids, budget or token, like the server
+    if (tripId === 'shared') {
+      const trip = db.trips.find((t) => t.shareToken === child)
+      if (!trip) return reply(404, { error: 'Shared itinerary not found' })
+      const { id, userId, shareToken, budget, isBookmarked, ...publicTrip } = trip
+      const sharedItems = (db.items[id] ?? []).map(({ tripId: _tripId, ...item }) => item)
+      return reply(200, { trip: publicTrip, items: sharedItems })
+    }
+
+    if (child === 'share') {
+      const trip = db.trips.find((t) => t.id === tripId)
+      trip.shareToken ??= `share-${tripId}`
+      return reply(200, { shareToken: trip.shareToken })
     }
 
     if (!child) {
