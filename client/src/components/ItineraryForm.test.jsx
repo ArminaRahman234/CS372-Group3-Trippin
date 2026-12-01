@@ -58,6 +58,59 @@ describe('ItineraryItem', () => {
     expect(onEdit).toHaveBeenCalledWith(uiItem)
     expect(onDelete).toHaveBeenCalledWith('item-1')
   })
+
+  it('leaves out the time and location when the item has none', () => {
+    render(<ItineraryItem item={{ ...uiItem, time: '', location: '' }} onEdit={vi.fn()} onDelete={vi.fn()} />)
+
+    expect(screen.queryByText(/🕐/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/📍/)).not.toBeInTheDocument()
+  })
+
+  describe('expenses', () => {
+    const expense = (id, amount) => ({ id, amount, itineraryItemId: 'item-1' })
+    const renderWithExpenses = (itemExpenses) => {
+      const onLogExpense = vi.fn()
+      render(
+        <ItineraryItem
+          item={uiItem}
+          itemExpenses={itemExpenses}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          onLogExpense={onLogExpense}
+        />,
+      )
+      return { onLogExpense, user: userEvent.setup() }
+    }
+
+    it('has no expense button unless onLogExpense is passed', () => {
+      render(<ItineraryItem item={uiItem} onEdit={vi.fn()} onDelete={vi.fn()} />)
+
+      expect(screen.queryByRole('button', { name: '+ Expense' })).not.toBeInTheDocument()
+    })
+
+    it('offers + Expense and no badge when nothing is logged', async () => {
+      const { onLogExpense, user } = renderWithExpenses([])
+
+      expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: '+ Expense' }))
+
+      expect(onLogExpense).toHaveBeenCalledWith(uiItem)
+    })
+
+    it('shows the amount and offers Edit Expense for one linked expense', () => {
+      renderWithExpenses([expense('e1', 300)])
+
+      expect(screen.getByText('$300.00')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit Expense' })).toBeInTheDocument()
+    })
+
+    it('adds up several linked expenses and still offers + Expense', () => {
+      renderWithExpenses([expense('e1', 100), expense('e2', 220.5)])
+
+      expect(screen.getByText('$320.50')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '+ Expense' })).toBeInTheDocument()
+    })
+  })
 })
 
 describe('ItineraryForm', () => {
@@ -115,7 +168,7 @@ describe('ItineraryForm', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it.each(Object.keys(complete))('requires %s', async (field) => {
+  it.each(['title', 'date'])('requires %s', async (field) => {
     const { onSave, user } = renderForm()
 
     await fill(user, { ...complete, [field]: '' })
@@ -123,6 +176,29 @@ describe('ItineraryForm', () => {
 
     expect(alertMock).toHaveBeenCalledWith('Please complete the required fields.')
     expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('treats a title of only spaces as missing', async () => {
+    const { onSave, user } = renderForm()
+
+    await fill(user, { ...complete, title: '   ' })
+    await submit(user)
+
+    expect(alertMock).toHaveBeenCalledWith('Please complete the required fields.')
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  // items added from the Budget tab start without a location or time, so both are optional
+  it('saves without a location or time', async () => {
+    const { onSave, user } = renderForm()
+
+    await fill(user, { ...complete, location: '', time: '' })
+    await submit(user)
+
+    expect(alertMock).not.toHaveBeenCalled()
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Boat Tour', location: '', rawTime: '', time: '' }),
+    )
   })
 
   it.each(['2026-11-12', '2026-11-16'])('rejects %s, which is outside the trip', async (date) => {

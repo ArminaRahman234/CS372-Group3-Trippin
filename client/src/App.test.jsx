@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import App from './App'
 import { fakeApi } from './test/fakeApi'
-import { chicagoTrip, apiItem } from './test/fixtures'
+import { chicagoTrip, apiItem, apiExpense } from './test/fixtures'
 
 const itinerary = {
   'trip-1': [
@@ -195,5 +195,80 @@ describe('itinerary modal', () => {
     await vi.waitFor(() => expect(alertMock).toHaveBeenCalledWith('Unable to save this item: Nope'))
 
     expect(screen.getByLabelText(/Activity or Booking Name/)).toHaveValue('Boat Tour')
+  })
+})
+
+describe('expenses', () => {
+  const expenseForm = () => screen.queryByRole('button', { name: 'Add Expense' })
+
+  it('logs an expense from an itinerary card and shows it on the card', async () => {
+    const { fetchMock, user } = await renderApp()
+    await screen.findByRole('heading', { name: 'Navy Pier' })
+
+    await user.click(within(cardFor('Navy Pier')).getByRole('button', { name: '+ Expense' }))
+    expect(screen.getByLabelText(/Description/)).toHaveValue('Navy Pier')
+    await user.type(screen.getByLabelText(/Amount/), '25')
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }))
+    await vi.waitFor(() => expect(expenseForm()).not.toBeInTheDocument())
+
+    const [, request] = fetchMock.mock.calls.find(
+      ([url, options]) => url.endsWith('/expenses') && options.method === 'POST',
+    )
+    expect(JSON.parse(request.body)).toMatchObject({
+      description: 'Navy Pier',
+      amount: 25,
+      category: 'ACTIVITIES',
+      date: '2026-11-14',
+      itineraryItemId: 'b',
+    })
+
+    await user.click(screen.getByText('My Trips'))
+    const card = cardFor('Navy Pier')
+    expect(within(card).getByText('$25.00')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Edit Expense' })).toBeInTheDocument()
+    expect(screen.getByText(/Spent: \$25\.00/)).toBeInTheDocument()
+  })
+
+  it('adds an expense to the itinerary only when asked', async () => {
+    const { user } = await renderApp()
+    await screen.findByRole('heading', { name: 'Brunch' })
+
+    await user.click(screen.getByText('Budget'))
+    await user.click(screen.getByRole('button', { name: '+ Log Expense' }))
+    await user.type(screen.getByLabelText(/Description/), 'Museum tickets')
+    await user.type(screen.getByLabelText(/Amount/), '40')
+    await user.click(screen.getByLabelText(/Also add this to my itinerary/))
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }))
+    await vi.waitFor(() => expect(expenseForm()).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: '+ Log Expense' }))
+    await user.type(screen.getByLabelText(/Description/), 'Tip')
+    await user.type(screen.getByLabelText(/Amount/), '5')
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }))
+    await vi.waitFor(() => expect(expenseForm()).not.toBeInTheDocument())
+
+    await user.click(screen.getByText('My Trips'))
+    expect(itemTitles()).toContain('Museum tickets')
+    expect(itemTitles()).not.toContain('Tip')
+    expect(within(cardFor('Museum tickets')).getByText('$40.00')).toBeInTheDocument()
+  })
+
+  it('keeps an expense when its itinerary item is deleted', async () => {
+    const { user } = await renderApp({
+      trips: [chicagoTrip],
+      items: itinerary,
+      expenses: {
+        'trip-1': [apiExpense({ description: 'Pier tickets', amount: 30, category: 'ACTIVITIES', itineraryItemId: 'b' })],
+      },
+    })
+    await screen.findByRole('heading', { name: 'Navy Pier' })
+    expect(await within(cardFor('Navy Pier')).findByText('$30.00')).toBeInTheDocument()
+
+    await user.click(within(cardFor('Navy Pier')).getByRole('button', { name: 'Delete' }))
+    await vi.waitFor(() => expect(itemTitles()).not.toContain('Navy Pier'))
+
+    await user.click(screen.getByText('Budget'))
+    expect(screen.getByRole('heading', { name: 'Pier tickets' })).toBeInTheDocument()
+    expect(screen.getByText(/Spent: \$30\.00/)).toBeInTheDocument()
   })
 })
