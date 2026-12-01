@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import App from './App'
@@ -17,8 +17,11 @@ let alertMock
 let confirmMock
 
 beforeEach(() => {
+  // the open trip and Saved Trips filter are remembered in localStorage, so start every test fresh
+  window.localStorage.clear()
   alertMock = vi.spyOn(window, 'alert').mockImplementation(() => {})
   confirmMock = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
 })
 
 afterEach(() => {
@@ -335,5 +338,75 @@ describe('shared view-only page', () => {
 
     expect(await screen.findByText('Shared itinerary not found')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  })
+})
+
+describe('tabs', () => {
+  it('switches between My Trips, Saved Trips and Budget', async () => {
+    const { user } = await renderApp()
+    const tab = (name) => screen.getByRole('button', { name })
+    expect(tab('My Trips')).toHaveAttribute('aria-current', 'page')
+
+    await user.click(tab('Saved Trips'))
+    expect(screen.getByRole('heading', { name: 'Saved Trips' })).toBeInTheDocument()
+    expect(tab('Saved Trips')).toHaveAttribute('aria-current', 'page')
+
+    await user.click(tab('Budget'))
+    expect(screen.getByRole('heading', { name: 'Expense Tracker' })).toBeInTheDocument()
+
+    await user.click(tab('My Trips'))
+    expect(screen.getByRole('heading', { name: 'My Itinerary' })).toBeInTheDocument()
+  })
+})
+
+describe('saved trips tab', () => {
+  const miami = { ...chicagoTrip, id: 'trip-2', title: 'Miami Break', startDate: '2026-12-20', endDate: '2026-12-27' }
+  const twoTrips = { trips: [chicagoTrip, miami], items: itinerary }
+  const savedCardFor = (title) => screen.getByRole('heading', { level: 3, name: title }).closest('article')
+
+  it('bookmarks a trip from its card', async () => {
+    const { fetchMock, user } = await renderApp(twoTrips)
+
+    await user.click(screen.getByRole('button', { name: 'Saved Trips' }))
+    await user.click(screen.getByRole('button', { name: 'Bookmark Chicago Weekend' }))
+
+    expect(await screen.findByRole('button', { name: 'Remove Chicago Weekend from bookmarks' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/trips/trip-1',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ isBookmarked: true }) }),
+    )
+  })
+
+  it('opens a trip from its card on the My Trips tab', async () => {
+    const { user } = await renderApp(twoTrips) // opens on the last trip, Miami Break
+
+    await user.click(screen.getByRole('button', { name: 'Saved Trips' }))
+    await user.click(within(savedCardFor('Chicago Weekend')).getByRole('button', { name: 'Open Trip' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chicago Weekend' })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Brunch' })
+    expect(screen.getByRole('button', { name: 'My Trips' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('the header Save Trip button and the cards stay in sync', async () => {
+    const { user } = await renderApp()
+
+    await user.click(screen.getByRole('button', { name: '♡ Save Trip' }))
+    await screen.findByRole('button', { name: '♥ Saved' })
+    await user.click(screen.getByRole('button', { name: 'Saved Trips' }))
+
+    expect(screen.getByRole('button', { name: 'Remove Chicago Weekend from bookmarks' })).toBeInTheDocument()
+  })
+
+  it('remembers the open trip after a reload', async () => {
+    const { user } = await renderApp(twoTrips)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Choose a trip' }), 'trip-1')
+    await screen.findByRole('heading', { level: 1, name: 'Chicago Weekend' })
+
+    cleanup()
+    fakeApi(twoTrips)
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chicago Weekend' })).toBeInTheDocument()
   })
 })

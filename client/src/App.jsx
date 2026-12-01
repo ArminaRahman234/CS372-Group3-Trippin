@@ -5,6 +5,7 @@ import { ItineraryItem, ItineraryForm } from "./components/ItineraryForm";
 import MapContainer from "./components/MapContainer";
 import { useTravelTimes } from "./hooks/useTravelTimes";
 import ExpenseTracker from "./components/ExpenseTracker";
+import SavedTrips from "./components/SavedTrips";
 
 import {
   getTrips,
@@ -23,6 +24,13 @@ import {
   deleteExpense,
   itemTypeToExpenseCategory,
 } from "./services/api";
+
+import {
+  getStoredActiveTripId,
+  storeActiveTripId,
+  getStoredSavedTripsFilter,
+  storeSavedTripsFilter,
+} from "./services/preferences";
 
 // shown only while there are no saved trips
 const placeholderTrip = {
@@ -55,11 +63,20 @@ function App() {
   const isSharedView = Boolean(sharedToken);
 
   const [trips, setTrips] = useState([]);
-  const [activeTripId, setActiveTripId] = useState(null);
+  const [activeTripId, setActiveTripId] = useState(getStoredActiveTripId);
   const [items, setItems] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [savedFilter, setSavedFilter] = useState(getStoredSavedTripsFilter);
+
+  useEffect(() => {
+    storeActiveTripId(activeTripId);
+  }, [activeTripId]);
+
+  useEffect(() => {
+    storeSavedTripsFilter(savedFilter);
+  }, [savedFilter]);
 
   const hasSavedTrip = trips.length > 0;
   // default to the last trip when nothing is selected (or the selected one was deleted)
@@ -124,7 +141,7 @@ function App() {
   const [isEditingTrip, setIsEditingTrip] = useState(false);
   const [tripDraft, setTripDraft] = useState({...emptyTrip});
 
-  const [activeTab, setActiveTab] = useState("trips"); // "trips" | "budget"
+  const [activeTab, setActiveTab] = useState("trips"); // "trips" | "saved" | "budget"
   const [prefilledExpense, setPrefilledExpense] = useState(null);
   const [shareCopied, setShareCopied] = useState(false);
 
@@ -321,6 +338,7 @@ function App() {
         const saved = await addTrip(newTripData);
         setTrips((prev) => [...prev, saved]);
         setActiveTripId(saved.id); // jump to the trip that was just created
+        setActiveTab("trips");
       }
     } catch (err) {
       alert(`Unable to save this trip: ${err.message}`);
@@ -391,19 +409,26 @@ function App() {
     setIsTripModalOpen(false);
   }
 
-  // Bookmark (or un-bookmark) the current trip in the database.
-  async function handleToggleSaveTrip() {
-    if (!hasSavedTrip) {
+  // Bookmark or un-bookmark any trip (header button and Saved Trips cards)
+  async function handleToggleBookmark(trip) {
+    if (!trip?.id) {
       alert("Please create a trip first.");
       return;
     }
 
     try {
-      const saved = await updateTrip(activeTrip.id, { isBookmarked: !activeTrip.isBookmarked });
-      setTrips((prev) => prev.map((trip) => (trip.id === saved.id ? saved : trip)));
+      const saved = await updateTrip(trip.id, { isBookmarked: !trip.isBookmarked });
+      setTrips((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
     } catch (err) {
-      alert(`Unable to save the trip: ${err.message}`);
+      alert(`Unable to update the bookmark: ${err.message}`);
     }
+  }
+
+  // Open a trip from Saved Trips and go back to My Trips
+  function handleOpenTrip(tripId) {
+    setActiveTripId(tripId);
+    setActiveTab("trips");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function handleAddBookmark(bookmarkData) { // open form with bookmarked spot pre-filled
@@ -501,23 +526,29 @@ function App() {
     );
   }
 
+  // navbar tabs: My Trips (itinerary), Saved Trips (#11) and Budget (expenses)
+  const tabs = [
+    { id: "trips", label: "My Trips" },
+    { id: "saved", label: "Saved Trips" },
+    { id: "budget", label: "Budget" },
+  ];
+
   return (
     <div className="app">
       <header className="navbar">
         <div className="logo">Trippin</div>
         <nav>
-          <span
-            className={activeTab === "trips" ? "active" : ""}
-            onClick={() => setActiveTab("trips")}
-          >
-            My Trips
-          </span>
-          <span
-            className={activeTab === "budget" ? "active" : ""}
-            onClick={() => setActiveTab("budget")}
-          >
-            Budget
-          </span>
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={activeTab === tab.id ? "active" : ""}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </nav>
       </header>
 
@@ -525,179 +556,194 @@ function App() {
         {isLoading && <p style={{ color: "#64748b" }}>Loading your trips...</p>}
         {errorMessage && <p style={{ color: "#ef4444" }}>{errorMessage}</p>}
 
-        <section className="trip-header">
-          <div>
-            <p className="eyebrow">MY TRIP</p>
-            {trips.length > 1 && (
-              <select
-                value={activeTrip.id}
-                onChange={(event) => setActiveTripId(event.target.value)}
-                aria-label="Choose a trip"
-              >
-                {trips.map((trip) => (
-                  <option key={trip.id} value={trip.id}>
-                    {trip.title}
-                  </option>
-                ))}
-              </select>
-            )}
-            <h1>{activeTrip.title}</h1>
-
-            <p className="route">
-              {`${activeTrip.startLocation} → ${activeTrip.destination}`}
-            </p>
-
-            <p className="dates">
-              {activeTrip.startDate ? `${activeTrip.startDate} – ${activeTrip.endDate}` : ""}
-            </p>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-end",
-              gap: "12px",
-            }}
-          >
-            <div style={{ display: "flex", gap: "10px" }}>
-              <button
-                className="add-button"
-                onClick={handleOpenTripModal}
-              >
-                + Create Trip
-              </button>
-
-              {hasSavedTrip && (
-                <>
-                  <button
-                    className="save-button"
-                    onClick={handleEditTrip}
+        {activeTab === "saved" ? (
+          <SavedTrips
+            trips={trips}
+            activeTripId={activeTrip.id}
+            filter={savedFilter}
+            onFilterChange={setSavedFilter}
+            onOpenTrip={handleOpenTrip}
+            onToggleBookmark={handleToggleBookmark}
+            onCreateTrip={handleOpenTripModal}
+            isLoading={isLoading}
+          />
+        ) : (
+          <>
+            <section className="trip-header">
+              <div>
+                <p className="eyebrow">MY TRIP</p>
+                {trips.length > 1 && (
+                  <select
+                    value={activeTrip.id}
+                    onChange={(event) => setActiveTripId(event.target.value)}
+                    aria-label="Choose a trip"
                   >
-                    ✏️ Edit Trip
-                  </button>
+                    {trips.map((trip) => (
+                      <option key={trip.id} value={trip.id}>
+                        {trip.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <h1>{activeTrip.title}</h1>
 
-                  <button
-                    className="save-button"
-                    onClick={handleDeleteTrip}
-                  >
-                    🗑️ Delete Trip
-                  </button>
-                </>
-              )}
+                <p className="route">
+                  {`${activeTrip.startLocation} → ${activeTrip.destination}`}
+                </p>
 
-              <button
-                className="save-button"
-                onClick={handleToggleSaveTrip}
-              >
-                {activeTrip.isBookmarked ? "♥ Saved" : "♡ Save Trip"}
-              </button>
+                <p className="dates">
+                  {activeTrip.startDate ? `${activeTrip.startDate} – ${activeTrip.endDate}` : ""}
+                </p>
+              </div>
 
-              {hasSavedTrip && (
-                <button
-                  className="save-button"
-                  onClick={handleShareTrip}
-                >
-                  {shareCopied ? "✓ Link Copied!" : "🔗 Share Trip"}
-                </button>
-              )}
-            </div>
-
-            {hasSavedTrip && (
               <div
-                onClick={() => setActiveTab("budget")}
-                title="View Budget & Expenses"
                 style={{
-                  cursor: "pointer",
-                  fontSize: "15px",
-                  fontWeight: "600",
-                  background: "rgba(255, 255, 255, 0.16)",
-                  padding: "6px 14px",
-                  borderRadius: "10px",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  gap: "12px",
                 }}
               >
-                💰 Spent:{" "}
-                {new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "USD",
-                }).format(
-                  expenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0)
-                )}
-                {activeTrip.budget !== null && activeTrip.budget !== undefined
-                  ? ` / ${new Intl.NumberFormat("en-US", {
+                <div style={{ display: "flex", gap: "10px" }}>
+                  <button
+                    className="add-button"
+                    onClick={handleOpenTripModal}
+                  >
+                    + Create Trip
+                  </button>
+
+                  {hasSavedTrip && (
+                    <>
+                      <button
+                        className="save-button"
+                        onClick={handleEditTrip}
+                      >
+                        ✏️ Edit Trip
+                      </button>
+
+                      <button
+                        className="save-button"
+                        onClick={handleDeleteTrip}
+                      >
+                        🗑️ Delete Trip
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    className="save-button"
+                    onClick={() => handleToggleBookmark(hasSavedTrip ? activeTrip : null)}
+                  >
+                    {activeTrip.isBookmarked ? "♥ Saved" : "♡ Save Trip"}
+                  </button>
+
+                  {hasSavedTrip && (
+                    <button
+                      className="save-button"
+                      onClick={handleShareTrip}
+                    >
+                      {shareCopied ? "✓ Link Copied!" : "🔗 Share Trip"}
+                    </button>
+                  )}
+                </div>
+
+                {hasSavedTrip && (
+                  <div
+                    onClick={() => setActiveTab("budget")}
+                    title="View Budget & Expenses"
+                    style={{
+                      cursor: "pointer",
+                      fontSize: "15px",
+                      fontWeight: "600",
+                      background: "rgba(255, 255, 255, 0.16)",
+                      padding: "6px 14px",
+                      borderRadius: "10px",
+                    }}
+                  >
+                    💰 Spent:{" "}
+                    {new Intl.NumberFormat("en-US", {
                       style: "currency",
                       currency: "USD",
-                    }).format(Number(activeTrip.budget))}`
-                  : ""}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {activeTab === "trips" ? (
-          <section className="itinerary-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">TRIP SCHEDULE</p>
-                <h2>My Itinerary</h2>
-              </div>
-
-              <button
-                className="add-button"
-                onClick={() => {
-                  setEditingItem(null);
-                  setIsTripModalOpen(false);
-                  setShowItemModal(true);
-                }}
-              >
-                + Add Item
-              </button>
-            </div>
-
-            {/*render map, spot search and bookmark, spot pins, route lines*/}
-            <MapContainer
-              onAddBookmark={handleAddBookmark}
-              activeTrip={activeTrip}
-              itineraryItems={sortedItems}
-            />
-
-            <div className="timeline">
-              {Object.keys(groupedItems).length === 0 ? (
-                <p style={{ color: "#64748b" }}>No itinerary items added yet for this trip.</p>
-              ) : (
-                Object.entries(groupedItems).map(([date, dayItems]) => (
-                  <div className="day" key={date}>
-                    <h3>{date}</h3>
-
-                    <div className="day-items">
-                      {dayItems.map((item) => (
-                        <ItineraryItem
-                          key={item.id}
-                          item={item}
-                          travel={travelTimes[item.id]}
-                          itemExpenses={expensesByItemId[item.id] || []}
-                          onEdit={handleEditItem}
-                          onDelete={handleDeleteItem}
-                          onLogExpense={handleLogItemExpense}
-                        />
-                      ))}
-                    </div>
+                    }).format(
+                      expenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0)
+                    )}
+                    {activeTrip.budget !== null && activeTrip.budget !== undefined
+                      ? ` / ${new Intl.NumberFormat("en-US", {
+                          style: "currency",
+                          currency: "USD",
+                        }).format(Number(activeTrip.budget))}`
+                      : ""}
                   </div>
-                ))
-              )}
-            </div>
-          </section>
-        ) : (
-          <ExpenseTracker
-            activeTrip={activeTrip}
-            expenses={expenses}
-            itineraryItems={sortedItems}
-            prefilledExpense={prefilledExpense}
-            onClearPrefilledExpense={clearPrefilledExpense}
-            onSaveExpense={handleSaveExpense}
-            onDeleteExpense={handleDeleteExpense}
-            onEditTripBudget={handleEditTrip}
-          />
+                )}
+              </div>
+            </section>
+
+            {activeTab === "trips" ? (
+              <section className="itinerary-section">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">TRIP SCHEDULE</p>
+                    <h2>My Itinerary</h2>
+                  </div>
+
+                  <button
+                    className="add-button"
+                    onClick={() => {
+                      setEditingItem(null);
+                      setIsTripModalOpen(false);
+                      setShowItemModal(true);
+                    }}
+                  >
+                    + Add Item
+                  </button>
+                </div>
+
+                {/*render map, spot search and bookmark, spot pins, route lines*/}
+                <MapContainer
+                  onAddBookmark={handleAddBookmark}
+                  activeTrip={activeTrip}
+                  itineraryItems={sortedItems}
+                />
+
+                <div className="timeline">
+                  {Object.keys(groupedItems).length === 0 ? (
+                    <p style={{ color: "#64748b" }}>No itinerary items added yet for this trip.</p>
+                  ) : (
+                    Object.entries(groupedItems).map(([date, dayItems]) => (
+                      <div className="day" key={date}>
+                        <h3>{date}</h3>
+
+                        <div className="day-items">
+                          {dayItems.map((item) => (
+                            <ItineraryItem
+                              key={item.id}
+                              item={item}
+                              travel={travelTimes[item.id]}
+                              itemExpenses={expensesByItemId[item.id] || []}
+                              onEdit={handleEditItem}
+                              onDelete={handleDeleteItem}
+                              onLogExpense={handleLogItemExpense}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            ) : (
+              <ExpenseTracker
+                activeTrip={activeTrip}
+                expenses={expenses}
+                itineraryItems={sortedItems}
+                prefilledExpense={prefilledExpense}
+                onClearPrefilledExpense={clearPrefilledExpense}
+                onSaveExpense={handleSaveExpense}
+                onDeleteExpense={handleDeleteExpense}
+                onEditTripBudget={handleEditTrip}
+              />
+            )}
+          </>
         )}
       </main>
 
