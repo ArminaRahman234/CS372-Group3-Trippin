@@ -13,7 +13,7 @@ Not deployed yet. These links will be filled in when the deployment issues (#20,
 | Web app (Vercel) | _coming soon_ |
 | API (Render) | _coming soon_ |
 
-Presentation material: [slides](docs/slides.html) · [demo script](docs/demo-script.md)
+Presentation material: [demo script](docs/demo-script.md) · [slides](docs/slides.html) (download the file and open it in a browser)
 
 ## 📸 Screenshots
 
@@ -89,7 +89,7 @@ CS372-Group3-Trippin/
 │   │   ├── test/            # fake API and sample data for tests
 │   │   ├── App.jsx
 │   │   └── main.jsx
-│   └── vercel.json
+│   └── vite.config.js
 ├── server/                  # Express API
 │   ├── prisma/              # schema, migrations, demo data
 │   ├── src/
@@ -97,7 +97,7 @@ CS372-Group3-Trippin/
 │   │   ├── app.js
 │   │   └── index.js
 │   └── tests/               # unit and integration tests
-├── docs/                    # API reference, deployment guide, demo material
+├── docs/                    # API reference, screenshots, demo material
 └── README.md
 ```
 
@@ -205,8 +205,15 @@ The integration tests **delete data**, so they use their own database. By defaul
 
 ## 🚀 Deployment
 
-- Front-end: [Deploying to Vercel](docs/deploy-vercel.md)
-- Database (#20) and API (#21): in progress
+The app is not deployed yet.
+
+| Part | Host | Issue |
+| --- | --- | --- |
+| Database | To be decided | #20 |
+| API | Render | #21 |
+| Front-end | Vercel | #22 |
+
+The deployed front-end needs `VITE_API_URL` and `VITE_GOOGLE_MAPS_API_KEY` set when it is built.
 
 ## 👥 Team
 
