@@ -74,6 +74,8 @@ model ItineraryItem {
   tripId String
   trip   Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
+  expenses Expense[] // expenses logged against this stop
+
   @@index([tripId, date])
 }
 
@@ -90,5 +92,11 @@ model Expense {
   tripId String
   trip   Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
+  // Optional link to the itinerary item this expense is for.
+  // Deleting the item keeps the expense and just clears the link.
+  itineraryItemId String?
+  itineraryItem   ItineraryItem? @relation(fields: [itineraryItemId], references: [id], onDelete: SetNull)
+
   @@index([tripId])
+  @@index([itineraryItemId])
 }
