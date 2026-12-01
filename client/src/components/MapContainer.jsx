@@ -94,7 +94,8 @@ export function MapContainer({onAddBookmark, activeTrip, itineraryItems = []}) {
 
   return (
     <div className="map-wrapper" style={{ marginBottom: "30px" }}>
-        <PlaceSearch onAddBookmark={onAddBookmark} /> {/* render spot search and bookmark*/}
+        {/* render spot search and bookmark (not on a read-only shared link, which has nowhere to save it) */}
+        {onAddBookmark && <PlaceSearch onAddBookmark={onAddBookmark} />}
       
         {/*route filters*/}
         <div style={{ display: "flex", gap: "10px", marginBottom: "10px", alignItems: "center", flexWrap: "wrap" }}>

@@ -163,7 +163,7 @@ export function shareTrip(tripId) {
 }
 
 export async function getSharedTrip(token) {
-  const data = await request(`/trips/shared/${token}`);
+  const data = await request(`/trips/shared/${encodeURIComponent(token)}`);
   return {
     trip: data.trip,
     items: (data.items || []).map(toUiItem),

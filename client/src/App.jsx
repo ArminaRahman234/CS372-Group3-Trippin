@@ -44,7 +44,16 @@ const emptyTrip = {
   budget: "",
 };
 
+// "/shared/<token>" opens a read-only view of a shared trip instead of the planner
+function readSharedToken() {
+  const match = window.location.pathname.match(/^\/shared\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 function App() {
+  const [sharedToken] = useState(readSharedToken);
+  const isSharedView = Boolean(sharedToken);
+
   const [trips, setTrips] = useState([]);
   const [activeTripId, setActiveTripId] = useState(null);
   const [items, setItems] = useState([]);
@@ -58,7 +67,9 @@ function App() {
     trips.find((trip) => trip.id === activeTripId) || trips[trips.length - 1] || placeholderTrip;
 
   // load every saved trip from the API once on startup
+  // (not on a shared link: that page only shows the one shared trip)
   useEffect(() => {
+    if (isSharedView) return;
     let cancelled = false;
 
     getTrips()
@@ -75,7 +86,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isSharedView]);
 
   // load the itinerary and expenses whenever the selected trip changes
   useEffect(() => {
@@ -117,12 +128,6 @@ function App() {
   const [prefilledExpense, setPrefilledExpense] = useState(null);
   const [shareCopied, setShareCopied] = useState(false);
 
-  const sharedToken = useMemo(() => {
-    const match = window.location.pathname.match(/^\/shared\/([^/]+)$/);
-    return match ? match[1] : null;
-  }, []);
-
-  const isSharedView = Boolean(sharedToken);
   const [sharedTrip, setSharedTrip] = useState(null);
   const [sharedItems, setSharedItems] = useState([]);
   const [sharedLoading, setSharedLoading] = useState(Boolean(sharedToken));

@@ -12,6 +12,29 @@ function serializeItem(item) {
   return { ...item, date: toDateString(item.date) };
 }
 
+// what a view-only share link is allowed to see.
+// there are no logins yet, so anyone who knows a trip's id can edit or delete it:
+// the shared view must never send the trip id (or the item's tripId), the share token,
+// the owner or the private budget
+function serializeSharedTrip(trip) {
+  return {
+    title: trip.title,
+    startLocation: trip.startLocation,
+    destination: trip.destination,
+    startLat: trip.startLat,
+    startLng: trip.startLng,
+    destLat: trip.destLat,
+    destLng: trip.destLng,
+    startDate: toDateString(trip.startDate),
+    endDate: toDateString(trip.endDate),
+  };
+}
+
+function serializeSharedItem(item) {
+  const { tripId, createdAt, updatedAt, ...rest } = item; // item id stays, the client uses it as a list key
+  return serializeItem(rest);
+}
+
 function serializeTrip(trip) {
   const { itineraryItems, ...rest } = trip;
   return {
@@ -214,8 +237,8 @@ router.get('/shared/:token', async (req, res) => {
   if (!trip) return res.status(404).json({ error: 'Shared itinerary not found' });
 
   res.json({
-    trip: serializeTrip(trip),
-    items: trip.itineraryItems.map(serializeItem),
+    trip: serializeSharedTrip(trip),
+    items: trip.itineraryItems.map(serializeSharedItem),
   });
 });
 

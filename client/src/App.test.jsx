@@ -272,3 +272,68 @@ describe('expenses', () => {
     expect(screen.getByText(/Spent: \$30\.00/)).toBeInTheDocument()
   })
 })
+
+describe('share links', () => {
+  it('copies a view-only link for the trip', async () => {
+    const { fetchMock, user } = await renderApp()
+    const writeText = vi.fn().mockResolvedValue()
+    const original = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard')
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    try {
+      await user.click(screen.getByRole('button', { name: /Share Trip/ }))
+
+      expect(await screen.findByRole('button', { name: /Link Copied/ })).toBeInTheDocument()
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/shared/share-trip-1`)
+      expect(fetchMock).toHaveBeenCalledWith('/api/trips/trip-1/share', expect.objectContaining({ method: 'POST' }))
+    } finally {
+      if (original) Object.defineProperty(window.navigator, 'clipboard', original)
+      else delete window.navigator.clipboard
+    }
+  })
+
+  it('has no Share button until a trip exists', async () => {
+    await renderApp({ trips: [] })
+
+    expect(screen.queryByRole('button', { name: /Share Trip/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('shared view-only page', () => {
+  const sharedTrip = { ...chicagoTrip, shareToken: 'abc123', budget: 900 }
+
+  const openSharedLink = (token, data) => {
+    window.history.pushState({}, '', `/shared/${token}`)
+    const fetchMock = fakeApi(data)
+    render(<App />)
+    return fetchMock
+  }
+
+  afterEach(() => {
+    window.history.pushState({}, '', '/')
+  })
+
+  it('shows the trip and its items with no way to change them', async () => {
+    const fetchMock = openSharedLink('abc123', { trips: [sharedTrip], items: itinerary })
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chicago Weekend' })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Brunch' })
+    expect(itemTitles()).toEqual(['Millennium Park', 'Navy Pier', 'Brunch'])
+    expect(screen.getByText('View-Only Shared Itinerary')).toBeInTheDocument()
+
+    // no editing, expenses, trip controls, budget or tabs
+    expect(screen.queryAllByRole('button', { name: /Edit|Delete|Expense|Create Trip|Add Item|Share|Save/ })).toHaveLength(0)
+    expect(screen.queryByText(/Spent:/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Budget')).not.toBeInTheDocument()
+
+    // only the shared trip is requested, never the planner's own trips
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/trips/shared/abc123'])
+  })
+
+  it('shows an error for a link that does not exist', async () => {
+    openSharedLink('nope', { trips: [sharedTrip], items: itinerary })
+
+    expect(await screen.findByText('Shared itinerary not found')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  })
+})
