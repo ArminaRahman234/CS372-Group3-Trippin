@@ -2,235 +2,217 @@
 
 **CS 37200: Web App Development**
 
-Trippin is a modern travel planning web application designed to make organizing trips easier. Instead of keeping itineraries, locations, budgets, booking information, and travel notes across multiple apps, Trippin brings everything together into one simple dashboard.
+Trippin keeps a trip's itinerary, map, budget and notes in one place instead of spreading them across several apps. Create a trip, schedule each stop, see the route on a map, track spending and share a view-only copy with the people travelling with you.
 
-Users can create trips, organize itinerary items, explore locations on an interactive map, track expenses, save multiple trips, and share their travel plans with others.
+## 🔗 Live Demo
 
----
+Not deployed yet. These links will be filled in when the deployment issues (#20, #21, #22) are finished.
+
+| Part | Address |
+| --- | --- |
+| Web app (Vercel) | _coming soon_ |
+| API (Render) | _coming soon_ |
+
+Presentation material: [slides](docs/slides.html) · [demo script](docs/demo-script.md)
+
+## 📸 Screenshots
+
+| Itinerary | Budget and expenses |
+| --- | --- |
+| ![Itinerary items grouped by day](docs/screenshots/itinerary.png) | ![Budget summary, category totals and expense list](docs/screenshots/budget.png) |
+
+| Saved trips | Add an itinerary item |
+| --- | --- |
+| ![Saved trips shown as cards with a bookmark filter](docs/screenshots/saved-trips.png) | ![Form for adding an itinerary item](docs/screenshots/add-item.png) |
+
+**Shared, view-only link**
+
+![Header of a shared view-only itinerary](docs/screenshots/shared-view.png)
 
 ## ✨ Features
 
-### 🧳 Trip Management
+**Trips**
 
-* Create a trip with a title, starting location, destination, and travel dates
-* Save multiple trips
-* Edit and delete trip information
-* Bookmark trips for easier access
+- Create, edit and delete trips with a title, start, destination, dates and optional budget
+- Switch between trips, or browse them as cards on the **Saved Trips** tab
+- Bookmark trips and filter to just the bookmarked ones
+- The app remembers which trip you had open
 
-### 📅 Itinerary Management
+**Itinerary**
 
-* Add, edit, and delete itinerary items
-* Organize flights, hotels, rental cars, activities, parks, shopping locations, and other stops
-* Keep scheduled and flexible activities together
+- Add, edit and delete items: flights, hotels, activities, parks, shopping, food, transportation and saved spots
+- Items are grouped by day and sorted by time; location, time and notes are optional
 
-### 🗺️ Interactive Map
+**Map** (Google Maps)
 
-* Interactive Google Maps integration
-* Search for points of interest
-* Bookmark locations
-* Display itinerary stops on the map
-* View routes between locations
-* Estimate travel times between stops
+- Location fields suggest places as you type
+- Search for a place and bookmark it straight into the itinerary
+- Pins and a connecting route line, for the whole trip or one day
+- Driving time and distance from the previous stop
 
-### 💰 Budget & Expense Tracking
+**Budget and expenses**
 
-* Set a total trip budget
-* Manually log expenses
-* Organize expenses into categories such as:
+- Log expenses by category: lodging, transit, meals, activities, shopping and other
+- See total spent, amount remaining or over budget, and a breakdown by category
+- Link an expense to an itinerary item, or add it to the itinerary while logging it
+- Attach a link to a receipt
 
-  * Lodging
-  * Transportation
-  * Meals
-  * Activities
-  * Shopping
-* Monitor spending throughout the trip
+**Sharing**
 
-### 🔗 Trip Sharing
+- **Share Trip** copies a link that shows the itinerary and map without any editing controls, and without the budget
 
-* Generate a shareable link for a trip
-* Allow friends and travel companions to view an itinerary without editing it
+### Known limitations
 
-### 🧾 Stretch Goal
-
-* Upload receipt images or booking confirmation documents
-* Attach uploaded files to expenses
-
----
+- There are no user accounts, so everyone using the same server sees and can edit the same trips.
+- Receipts can be linked but not uploaded (stretch goal, #17).
 
 ## 🛠️ Technology Stack
 
-### Front-End
+| Area | Tools |
+| --- | --- |
+| Front-end | React 19, Vite, `@react-google-maps/api`, JavaScript, CSS |
+| Back-end | Node.js, Express 5 (REST API) |
+| Database | PostgreSQL with Prisma ORM |
+| Testing | Vitest and React Testing Library (client), Jest and Supertest (server) |
+| Linting | oxlint (client) |
+| Deployment | Vercel (front-end), Render (API); database host being decided in #20 |
 
-* React 19
-* Vite
-* Tailwind CSS
-* `@react-google-maps/api`
-* JavaScript
-* HTML/CSS
-
-### Back-End
-
-* Node.js
-* Express.js
-* REST API
-
-### Database
-
-* PostgreSQL
-* Prisma ORM
-
-### Testing
-
-* Jest
-* Supertest
-
-### Deployment
-
-* Vercel — Front-End
-* Render or Railway — Back-End and PostgreSQL
-
-### Version Control
-
-* Git
-* GitHub
-* Feature branches
-* Pull requests
-
----
-
-## 📂 Planned Project Structure
+## 📂 Project Structure
 
 ```text
 CS372-Group3-Trippin/
-│
-├── client/                 # React front-end (Vite)
-│   ├── public/
+├── client/                  # React front-end (Vite)
 │   ├── src/
-│   │   ├── assets/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── services/
+│   │   ├── components/      # forms, map, saved trips, expense tracker
+│   │   ├── hooks/           # travel time calculation
+│   │   ├── services/        # API calls, Maps settings, browser preferences
+│   │   ├── test/            # fake API and sample data for tests
 │   │   ├── App.jsx
 │   │   └── main.jsx
-│   ├── index.html
-│   ├── vite.config.js
-│   └── package.json
-│
-├── server/                 # Node/Express back-end
+│   └── vercel.json
+├── server/                  # Express API
+│   ├── prisma/              # schema, migrations, demo data
 │   ├── src/
-│   │   ├── routes/
-│   │   ├── controllers/
-│   │   ├── middleware/
+│   │   ├── routes/trips.js  # all trip, item, expense and share routes
+│   │   ├── app.js
 │   │   └── index.js
-│   ├── prisma/
-│   │   └── schema.prisma
-│   ├── tests/
-│   └── package.json
-│
-├── .gitignore
+│   └── tests/               # unit and integration tests
+├── docs/                    # API reference, deployment guide, demo material
 └── README.md
 ```
 
-*The project structure may change as development progresses.*
-
----
-
 ## ⚙️ Local Setup
 
-The exact setup instructions will be updated as development progresses.
+### Requirements
 
-**Requirements:** Node.js (LTS) and npm
+- Node.js 22.13 or newer, and npm
+- PostgreSQL (on macOS: `brew install postgresql@16`, then `brew services start postgresql@16`)
+- A Google Maps API key for the map features ([setup guide](google_maps_api_setup_guide.md))
 
 ```bash
-# Clone the repository and enter
-git clone <repository-url>
+git clone https://github.com/ArminaRahman234/CS372-Group3-Trippin.git
 cd CS372-Group3-Trippin
 ```
-Run the client and the server in **two seperate termianals**.
 
-**Client** (http://localhost:5173)
+Run the server and the client in **two separate terminals**.
 
-```bash
-cd client
-npm install
-npm run dev
-```
-
-**Server** (http://localhost:5000)
-
-The server needs a PostgreSQL database. Install PostgreSQL locally (for example `brew install postgresql@16` on macOS), then:
+### 1. Server (http://localhost:5000)
 
 ```bash
 cd server
 npm install
-createdb trippin                 # make an empty database
-cp .env.example .env             # then set DATABASE_URL in .env
-npm run db:migrate               # create the tables from prisma/schema.prisma
-npm run db:seed                  # optional: add a demo trip
+createdb trippin          # make an empty database
+cp .env.example .env      # then set DATABASE_URL in .env
+npm run db:migrate        # create the tables
+npm run db:seed           # optional: add a demo trip
 npm run dev
 ```
-To check the server is running, visit http://localhost:5000/api/health. To check it can reach the database, visit http://localhost:5000/api/health/db.
 
-**Database commands** (run inside `server/`)
+Check http://localhost:5000/api/health (server) and http://localhost:5000/api/health/db (database).
+
+### 2. Client (http://localhost:5173)
+
+```bash
+cd client
+npm install
+cp .env.example .env      # then set VITE_GOOGLE_MAPS_API_KEY in .env
+npm run dev
+```
+
+> **macOS:** AirPlay uses port 5000. If the server cannot start or the app cannot reach it, set `PORT=5001` in `server/.env`, add `VITE_API_PROXY=http://localhost:5001` to `client/.env`, and restart both.
+
+### Environment variables
+
+Real values go in `.env` files, which are ignored by Git. **Never commit them.**
+
+| File | Name | Needed | Purpose |
+| --- | --- | --- | --- |
+| `server/.env` | `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `server/.env` | `PORT` | No | Server port, default `5000` |
+| `server/.env` | `TEST_DATABASE_URL` | No | Database for integration tests; name must end in `_test` |
+| `client/.env` | `VITE_GOOGLE_MAPS_API_KEY` | For the map | Google Maps API key |
+| `client/.env` | `VITE_API_PROXY` | No | Where the dev server forwards `/api`, default `http://localhost:5000` |
+| `client/.env` | `VITE_API_URL` | Deployed builds | Full API address ending in `/api` |
+
+### Database commands (run inside `server/`)
 
 | Command | What it does |
 | --- | --- |
 | `npm run db:migrate` | Applies new migrations. After editing `schema.prisma`, it also creates a migration for the change |
+| `npm run db:deploy` | Applies existing migrations only, for a hosted database |
 | `npm run db:seed` | Adds a demo user and trip |
 | `npm run db:studio` | Opens Prisma Studio to browse the data in your browser |
 | `npm run db:reset` | Deletes all data and re-runs every migration |
 
-The schema lives in `server/prisma/schema.prisma` and has four tables: `User`, `Trip`, `ItineraryItem` and `Expense`. Deleting a trip also deletes its itinerary items and expenses. An expense can be linked to one itinerary item (`itineraryItemId`); deleting that item keeps the expense and just removes the link.
+The schema in `server/prisma/schema.prisma` has four tables: `User`, `Trip`, `ItineraryItem` and `Expense`. Deleting a trip also deletes its itinerary items and expenses. An expense can be linked to one itinerary item; deleting that item keeps the expense and removes the link.
 
-Environment variables such as database credentials and Google Maps API keys should be stored in a `.env` file and should **not** be committed to GitHub.
+## 📡 API
 
----
+All addresses start with `/api`. Requests and responses are JSON. Full field rules and examples are in the **[API reference](docs/api.md)**.
 
-## 🔒 Environment Variables
-
-Example:
-
-```env
-DATABASE_URL=your_postgresql_database_url
-GOOGLE_MAPS_API_KEY=your_google_maps_api_key
-PORT=5000
-```
-
-A `.env.example` file can be included in the repository to show which environment variables are required without exposing private API keys.
-
----
+| Method | Address | Purpose |
+| --- | --- | --- |
+| GET | `/health`, `/health/db` | Server and database checks |
+| GET, POST | `/trips` | List or create trips |
+| GET, PUT, DELETE | `/trips/:id` | Read, update or delete a trip |
+| POST | `/trips/:id/share` | Get the trip's share token |
+| GET | `/trips/shared/:token` | Read-only shared itinerary |
+| GET, POST | `/trips/:id/items` | List or add itinerary items |
+| PUT, DELETE | `/trips/:id/items/:itemId` | Update or delete an item |
+| GET, POST | `/trips/:id/expenses` | List or add expenses |
+| PUT, DELETE | `/trips/:id/expenses/:expenseId` | Update or delete an expense |
 
 ## 🧪 Testing
 
-The back-end uses **Jest** and **Supertest** for testing.
+**Client** (inside `client/`):
 
-Covered so far:
+| Command | What it does |
+| --- | --- |
+| `npm test` | Component and service tests; stays open and re-runs on changes |
+| `npm test -- --run` | Runs the tests once |
+| `npm run lint` | Checks the code |
+| `npm run build` | Builds the production files |
 
-* Trip CRUD endpoints, including the trip budget
-* Itinerary item CRUD endpoints
-* Expense CRUD endpoints, including links to itinerary items and "add to itinerary"
-* Input validation and error handling
-* Health checks and database interactions
-
-The front-end uses **Vitest** and **React Testing Library**. Run `npm test` inside `client/`.
-
-Run these inside `server/`:
+**Server** (inside `server/`):
 
 | Command | What it does |
 | --- | --- |
 | `npm test` | Runs every test |
-| `npm run test:unit` | Validation and error handling tests, no database needed |
+| `npm run test:unit` | Validation and error handling, no database needed |
 | `npm run test:integration` | Tests that read and write a real PostgreSQL database |
 
-The integration tests **delete data**, so they use their own database. By default it is your `DATABASE_URL` database name with `_test` added (for example `trippin_test`), and it is created automatically on the first run. To use a different one, set `TEST_DATABASE_URL` in `server/.env` (the name must end in `_test`).
+The integration tests **delete data**, so they use their own database. By default it is your `DATABASE_URL` database name with `_test` added (for example `trippin_test`), created on the first run. To use a different one, set `TEST_DATABASE_URL` (the name must end in `_test`).
 
----
+## 🚀 Deployment
 
-## 🎯 Project Goal
+- Front-end: [Deploying to Vercel](docs/deploy-vercel.md)
+- Database (#20) and API (#21): in progress
 
-The goal of Trippin is to create a practical full-stack web application while demonstrating concepts learned in **CS 37200 Web App Development**, including React development, REST APIs, database integration, testing, version control, deployment, and team-based software development.
+## 👥 Team
 
-By the end of the project, Trippin will provide users with one organized place to plan, manage, track, and share their trips.
+[@ArminaRahman234](https://github.com/ArminaRahman234) · [@mabickel04](https://github.com/mabickel04) · [@Riddhi0124](https://github.com/Riddhi0124)
+
+Work is tracked on the [project board](https://github.com/users/ArminaRahman234/projects/1) and merged through feature branches and pull requests.
 
 ---
 
