@@ -220,6 +220,30 @@ describe('TripForm', () => {
     })
   })
 
+  it('saves the optional budget', async () => {
+    const { onSaveTrip, user } = renderTripForm({ trip: { ...validTrip, budget: '' } })
+
+    await user.type(screen.getByLabelText(/Trip Budget/), '1500')
+    await save(user)
+
+    expect(onSaveTrip).toHaveBeenCalledWith(expect.objectContaining({ budget: '1500' }))
+  })
+
+  it('saves a trip with no budget', async () => {
+    const { onSaveTrip, user } = renderTripForm({ trip: { ...validTrip, budget: '' } })
+
+    await save(user)
+
+    expect(alertMock).not.toHaveBeenCalled()
+    expect(onSaveTrip).toHaveBeenCalledWith(expect.objectContaining({ budget: '' }))
+  })
+
+  it('fills in the current budget when editing', () => {
+    renderTripForm({ isEditing: true, trip: { ...validTrip, budget: 500 } })
+
+    expect(screen.getByLabelText(/Trip Budget/)).toHaveValue(500)
+  })
+
   it('drops old map coordinates when a location is retyped', async () => {
     const { onSaveTrip, user } = renderTripForm({
       trip: { ...validTrip, startLat: 41.07, startLng: -85.13, destLat: 41.87, destLng: -87.62 },

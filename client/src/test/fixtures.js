@@ -22,3 +22,15 @@ export const apiItem = (overrides = {}) => ({
   notes: null,
   ...overrides,
 })
+
+export const apiExpense = (overrides = {}) => ({
+  id: 'exp-1',
+  tripId: 'trip-1',
+  description: 'Palmer House (2 nights)',
+  amount: 320,
+  category: 'LODGING',
+  date: '2026-11-13',
+  receiptUrl: null,
+  itineraryItemId: null,
+  ...overrides,
+})
