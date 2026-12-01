@@ -47,7 +47,7 @@ function serializeTrip(trip) {
 
 const VALID_CATEGORIES = ['LODGING', 'TRANSPORTATION', 'MEALS', 'ACTIVITIES', 'SHOPPING', 'OTHER'];
 
-// largest value that fits in the Decimal(10, 2) amount column
+// largest value that fits in the DECIMAL(10, 2) budget and amount columns
 const MAX_AMOUNT = 99999999.99;
 
 // itinerary item type to use when an expense is also added to the itinerary
@@ -68,10 +68,39 @@ function serializeExpense(expense) {
   };
 }
 
-const isDateString = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v));
+// JavaScript rolls "2026-02-30" over to March 2, so check the date survives the round trip
+const isDateString = (v) => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || v.startsWith('0000')) return false;
+  const date = new Date(v);
+  return !isNaN(date) && toDateString(date) === v;
+};
 const isTimeString = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-const isNonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
-const numOrNull = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
+// PostgreSQL can't store the null character in text
+const isText = (v) => typeof v === 'string' && !v.includes('\u0000');
+const isNonEmpty = (v) => isText(v) && v.trim() !== '';
+
+// smallest and largest value allowed for each number field
+const LATITUDE = [-90, 90];
+const LONGITUDE = [-180, 180];
+const NUMBER_RANGES = {
+  budget: [0, MAX_AMOUNT],
+  startLat: LATITUDE,
+  startLng: LONGITUDE,
+  destLat: LATITUDE,
+  destLng: LONGITUDE,
+  lat: LATITUDE,
+  lng: LONGITUDE,
+};
+
+// accepts a number or a numeric string; null or "" clears the field
+function readNumber(key, v) {
+  if (v === null || v === '') return { value: null };
+  const n = typeof v === 'number' || typeof v === 'string' ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return { error: `${key} must be a number` };
+  const [min, max] = NUMBER_RANGES[key];
+  if (n < min || n > max) return { error: `${key} must be between ${min} and ${max}` };
+  return { value: n };
+}
 
 // only allow normal web links, so a stored "javascript:" url can never end up in an href
 function isHttpUrl(v) {
@@ -102,12 +131,9 @@ function readTrip(body, partial) {
   }
   for (const key of ['startLat', 'startLng', 'destLat', 'destLng', 'budget']) {
     if (body[key] !== undefined) {
-      const n = numOrNull(body[key]);
-      if (n !== null && !Number.isFinite(n)) return { error: `${key} must be a number` };
-      if (key === 'budget' && n !== null && (n < 0 || n > MAX_AMOUNT)) {
-        return { error: `budget must be between 0 and ${MAX_AMOUNT}` };
-      }
-      data[key] = n;
+      const { value, error } = readNumber(key, body[key]);
+      if (error) return { error };
+      data[key] = value;
     }
   }
   if (body.isBookmarked !== undefined) {
@@ -126,8 +152,15 @@ function readItem(body, partial) {
     if (!isNonEmpty(body.title)) return { error: 'title is required' };
     data.title = body.title.trim();
   }
+  // optional: items added from the Budget tab start without a location
   if (body.location !== undefined || !partial) {
-    data.location = typeof body.location === 'string' ? body.location.trim() : '';
+    if (body.location === undefined || body.location === null || body.location === '') {
+      data.location = '';
+    } else if (!isText(body.location)) {
+      return { error: 'location must be text' };
+    } else {
+      data.location = body.location.trim();
+    }
   }
   if (body.date !== undefined || !partial) {
     if (!isDateString(body.date)) return { error: 'date must be YYYY-MM-DD' };
@@ -142,13 +175,19 @@ function readItem(body, partial) {
       data.time = body.time;
     }
   }
-  if (body.type !== undefined) data.type = String(body.type);
-  if (body.notes !== undefined) data.notes = body.notes || null;
+  if (body.type !== undefined) {
+    if (!isNonEmpty(body.type)) return { error: 'type must be text' };
+    data.type = body.type;
+  }
+  if (body.notes !== undefined) {
+    if (body.notes !== null && !isText(body.notes)) return { error: 'notes must be text' };
+    data.notes = body.notes || null;
+  }
   for (const key of ['lat', 'lng']) {
     if (body[key] !== undefined) {
-      const n = numOrNull(body[key]);
-      if (n !== null && !Number.isFinite(n)) return { error: `${key} must be a number` };
-      data[key] = n;
+      const { value, error } = readNumber(key, body[key]);
+      if (error) return { error };
+      data[key] = value;
     }
   }
   return { data };
@@ -161,7 +200,8 @@ function readExpense(body, partial) {
     data.description = body.description.trim();
   }
   if (body.amount !== undefined || !partial) {
-    const n = Number(body.amount);
+    const { amount } = body;
+    const n = typeof amount === 'number' || typeof amount === 'string' ? Number(amount) : NaN;
     if (!Number.isFinite(n) || n <= 0) return { error: 'amount must be a positive number' };
     if (n > MAX_AMOUNT) return { error: `amount cannot be more than ${MAX_AMOUNT}` };
     data.amount = n;
@@ -180,7 +220,7 @@ function readExpense(body, partial) {
   if (body.receiptUrl !== undefined) {
     if (body.receiptUrl === null || body.receiptUrl === '') {
       data.receiptUrl = null;
-    } else if (!isHttpUrl(body.receiptUrl)) {
+    } else if (!isText(body.receiptUrl) || !isHttpUrl(body.receiptUrl)) {
       return { error: 'receiptUrl must be an http(s) link' };
     } else {
       data.receiptUrl = body.receiptUrl.trim();
