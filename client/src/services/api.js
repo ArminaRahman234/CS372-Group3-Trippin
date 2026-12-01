@@ -13,6 +13,36 @@ export const typeIcons = { // types of activities
   "Saved Spot": "📍",
 };
 
+export const expenseCategories = {
+  LODGING: { label: "Lodging", icon: "🏨" },
+  TRANSPORTATION: { label: "Transit", icon: "🚗" },
+  MEALS: { label: "Meals", icon: "🍽️" },
+  ACTIVITIES: { label: "Activities", icon: "🎟️" },
+  SHOPPING: { label: "Shopping", icon: "🛍️" },
+  OTHER: { label: "Other", icon: "🧾" },
+};
+
+// default expense category when logging an expense for an itinerary item
+export const itemTypeToExpenseCategory = {
+  Hotel: "LODGING",
+  Flight: "TRANSPORTATION",
+  Transportation: "TRANSPORTATION",
+  Food: "MEALS",
+  Activity: "ACTIVITIES",
+  Park: "ACTIVITIES",
+  Shopping: "SHOPPING",
+  "Saved Spot": "OTHER",
+};
+
+// today's date as "YYYY-MM-DD" in the user's own time zone
+// (toISOString() is UTC, which is already "tomorrow" on a US evening)
+export function todayDateString() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 async function request(path, options = {}) {
   let response;
 
@@ -43,21 +73,28 @@ async function request(path, options = {}) {
 
 function toUiItem(item) {
   const [year, month, day] = item.date.split("-");
-  const [hours, minutes] = item.time.split(":");
 
-  const timeDate = new Date();
-  timeDate.setHours(hours, minutes);
+  let formattedTime = "";
+  if (item.time) {
+    const [hours, minutes] = item.time.split(":");
+    const timeDate = new Date();
+    timeDate.setHours(hours, minutes);
+    formattedTime = timeDate.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
 
   return {
     ...item,
     rawDate: item.date,
-    rawTime: item.time,
+    rawTime: item.time || "",
     date: new Date(year, month - 1, day).toLocaleDateString("en-US", {
       weekday: "long",
       month: "long",
       day: "numeric",
     }),
-    time: timeDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
+    time: formattedTime,
     icon: typeIcons[item.type] || "📍",
   };
 }
@@ -72,6 +109,34 @@ function toApiItem(item) {
     date: item.rawDate,
     time: item.rawTime,
     notes: item.notes || null,
+  };
+}
+
+function toUiExpense(expense) {
+  const [year, month, day] = expense.date.split("-");
+  const meta = expenseCategories[expense.category] || expenseCategories.OTHER;
+
+  return {
+    ...expense,
+    rawDate: expense.date,
+    date: new Date(year, month - 1, day).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+    categoryLabel: meta.label,
+    icon: meta.icon,
+  };
+}
+
+function toApiExpense(expense) {
+  return {
+    description: expense.description,
+    amount: Number(expense.amount),
+    category: expense.category,
+    date: expense.rawDate || expense.date,
+    receiptUrl: expense.receiptUrl || null,
+    itineraryItemId: expense.itineraryItemId || null,
   };
 }
 
@@ -111,4 +176,43 @@ export async function updateItineraryItem(tripId, itemId, itemData) {
 
 export function deleteItineraryItem(tripId, itemId) {
   return request(`/trips/${tripId}/items/${itemId}`, { method: "DELETE" });
+}
+
+// --- EXPENSE FUNCTIONS ---
+export async function getExpenses(tripId) {
+  const expenses = await request(`/trips/${tripId}/expenses`);
+  return expenses.map(toUiExpense);
+}
+
+// options.addToItinerary = true also creates a new itinerary item linked to the expense
+// returns { expense, item } where item is the new itinerary item (or null)
+export async function createExpense(tripId, expenseData, { addToItinerary = false } = {}) {
+  const body = toApiExpense(expenseData);
+  if (addToItinerary) {
+    body.addToItinerary = true;
+    body.itineraryItemId = null;
+  }
+
+  const { itineraryItem, ...saved } = await request(`/trips/${tripId}/expenses`, {
+    method: "POST",
+    body,
+  });
+
+  return {
+    expense: toUiExpense(saved),
+    item: itineraryItem ? toUiItem(itineraryItem) : null,
+  };
+}
+
+export async function updateExpense(tripId, expenseId, expenseData) {
+  return toUiExpense(
+    await request(`/trips/${tripId}/expenses/${expenseId}`, {
+      method: "PUT",
+      body: toApiExpense(expenseData),
+    })
+  );
+}
+
+export function deleteExpense(tripId, expenseId) {
+  return request(`/trips/${tripId}/expenses/${expenseId}`, { method: "DELETE" });
 }
