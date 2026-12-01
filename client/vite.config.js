@@ -16,6 +16,11 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       setupFiles: './src/setupTests.js',
+      // Node 25+ has its own localStorage that hides the one from jsdom, so turn Node's off
+      // (older Node versions don't know the flag, so only pass it where it exists)
+      execArgv: process.allowedNodeEnvironmentFlags.has('--experimental-webstorage')
+        ? ['--no-experimental-webstorage']
+        : [],
     },
   }
 })
