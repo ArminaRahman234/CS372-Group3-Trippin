@@ -1,7 +1,29 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
-import { GoogleMap, useJsApiLoader, Marker, Polyline } from "@react-google-maps/api";
+import { GoogleMap, useJsApiLoader, Marker, PolylineF } from "@react-google-maps/api";
 import { MAPS_LOADER_OPTIONS } from "../services/mapsConfig";
+import { useRoutePath } from "../hooks/useRoutePath";
 import PlaceSearch from "./PlaceSearch";
+
+const ROUTE_COLOR = "#6366f1";
+
+// solid line that follows the roads
+const roadLineOptions = {
+  strokeColor: ROUTE_COLOR,
+  strokeOpacity: 0.8,
+  strokeWeight: 4,
+};
+
+// dashed straight line for a leg Google couldn't route (e.g. across an ocean)
+const straightLineOptions = {
+  strokeOpacity: 0,
+  icons: [
+    {
+      icon: { path: "M 0,-1 0,1", strokeColor: ROUTE_COLOR, strokeOpacity: 0.8, scale: 3 },
+      offset: "0",
+      repeat: "15px",
+    },
+  ],
+};
 
 const containerStyle = {
   width: "100%",
@@ -82,7 +104,8 @@ export function MapContainer({onAddBookmark, activeTrip, itineraryItems = []}) {
     map.fitBounds(bounds);
   }, [map, points]);
 
-  const polylinePath = points.map((pt) => ({ lat: pt.lat, lng: pt.lng }));
+  // real driving route between the points, in the same order as the pins
+  const routeSegments = useRoutePath(points, isLoaded);
 
   if (loadError) {
     return <div style={{ padding: "20px", color: "#ef4444" }}>Error loading Google Maps.</div>;
@@ -172,18 +195,14 @@ export function MapContainer({onAddBookmark, activeTrip, itineraryItems = []}) {
           <Marker key={idx} position={{ lat: pt.lat, lng: pt.lng }} title={pt.title} />
         ))}
 
-        {/*draw route lines*/}
-        {polylinePath.length > 1 && (
-          <Polyline
-            path={polylinePath}
-            
-            options={{
-              strokeColor: "#6366f1",
-              strokeOpacity: 0.8,
-              strokeWeight: 4,
-            }}
+        {/*draw route lines (appear once Google returns the route)*/}
+        {routeSegments?.map((segment, idx) => (
+          <PolylineF
+            key={idx}
+            path={segment.path}
+            options={segment.onRoad ? roadLineOptions : straightLineOptions}
           />
-        )}
+        ))}
       </GoogleMap>
     </div>
   );
