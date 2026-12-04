@@ -8,6 +8,12 @@ Users can create trips, organize itinerary items, explore locations on an intera
 
 ---
 
+### Deployment
+
+* **Front-End**: Vercel — [https://cs-372-group3-trippin.vercel.app](https://cs-372-group3-trippin.vercel.app) (root directory: `client`, with `client/vercel.json` rewriting routes to `/index.html` for `/shared/:token` links)
+* **Back-End**: Render — [https://trippin-api.onrender.com/api](https://trippin-api.onrender.com/api)
+* **Database**: PostgreSQL with Prisma ORM
+
 ## ✨ Features
 
 ### 🧳 Trip Management
@@ -113,6 +119,7 @@ CS372-Group3-Trippin/
 │   │   ├── App.jsx
 │   │   └── main.jsx
 │   ├── index.html
+│   ├── vercel.json
 │   ├── vite.config.js
 │   └── package.json
 │
@@ -188,7 +195,14 @@ Environment variables such as database credentials and Google Maps API keys shou
 
 ## 🔒 Environment Variables
 
-Example:
+Front-end (`client/.env` — Vite requires the `VITE_` prefix):
+
+```env
+VITE_API_URL=http://localhost:5000/api
+VITE_GOOGLE_MAPS_API_KEY=your_google_maps_api_key
+```
+
+Back-end (server/.env):
 
 ```env
 DATABASE_URL=your_postgresql_database_url
@@ -196,7 +210,7 @@ GOOGLE_MAPS_API_KEY=your_google_maps_api_key
 PORT=5000
 ```
 
-A `.env.example` file can be included in the repository to show which environment variables are required without exposing private API keys.
+A `.env.example` file is included in the repository to show which environment variables are required without exposing private API keys.
 
 ---
 
