@@ -1,6 +1,31 @@
 // talks to the express api (replaces the old localStorage tripStorage.js)
 // every function returns a promise and throws an Error with a readable message if something fails
 const API_URL = import.meta.env.VITE_API_URL || "/api";
+const AUTH_TOKEN_KEY = "trippin_auth_token";
+
+export function getAuthToken() {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+}
+
+export function clearAuthToken() {
+  setAuthToken(null);
+}
 
 export const typeIcons = { // types of activities
   Flight: "✈️",
@@ -44,12 +69,19 @@ export function todayDateString() {
 }
 
 async function request(path, options = {}) {
+  const token = getAuthToken();
+  const headers = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
   let response;
 
   try {
     response = await fetch(`${API_URL}${path}`, {
-      headers: { "Content-Type": "application/json" },
       ...options,
+      headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
@@ -67,7 +99,14 @@ async function request(path, options = {}) {
   return data;
 }
 
-// --- ITEM SHAPE CONVERSION ---
+// AUTH FUNCTION
+export function signInWithGoogle(credential) {
+  return request("/auth/google", {
+    method: "POST",
+    body: { credential },
+  });
+}
+
 // the database stores date "YYYY-MM-DD" and time "HH:MM"
 // the UI also wants a pretty date label, a 12 hour time and an icon
 
