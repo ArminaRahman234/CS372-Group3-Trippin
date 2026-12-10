@@ -24,7 +24,9 @@
     "@prisma/client": "^6.19.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "google-auth-library": "^11.4.0",
+    "jsonwebtoken": "^9.0.3"
   },
   "devDependencies": {
     "jest": "^30.5.2",
