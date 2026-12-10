@@ -99,11 +99,18 @@ async function request(path, options = {}) {
   return data;
 }
 
-// AUTH FUNCTION
+// AUTH FUNCTIONS
 export function signInWithGoogle(credential) {
   return request("/auth/google", {
     method: "POST",
     body: { credential },
+  });
+}
+
+export function signInWithEmail(email) {
+  return request("/auth/email", {
+    method: "POST",
+    body: { email },
   });
 }
 

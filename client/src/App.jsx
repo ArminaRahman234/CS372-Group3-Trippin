@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { GoogleLogin, googleLogout } from "@react-oauth/google";
 import "./App.css";
 import TripForm from "./components/TripForm";
@@ -13,6 +13,7 @@ import {
   setAuthToken,
   clearAuthToken,
   signInWithGoogle,
+  signInWithEmail,
   getTrips,
   addTrip,
   updateTrip,
@@ -103,6 +104,9 @@ function App() {
   const [currentUser, setCurrentUser] = useState(readStoredUser);
   const [authError, setAuthError] = useState("");
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
 
   const [trips, setTrips] = useState([]);
   const [activeTripId, setActiveTripId] = useState(getStoredActiveTripId);
@@ -120,10 +124,34 @@ function App() {
     storeSavedTripsFilter(savedFilter);
   }, [savedFilter]);
 
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+
+    function handleOutsideClick(event) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
+        setProfileMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setProfileMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileMenuOpen]);
+
   const handleSignOut = useCallback(() => {
     googleLogout();
     clearAuthToken();
     writeStoredUser(null);
+    setProfileMenuOpen(false);
     setAuthTokenState(null);
     setCurrentUser(null);
     setTrips([]);
@@ -140,7 +168,7 @@ function App() {
 
       if (/401|invalid or expired token|authentication required/i.test(msg)) {
         handleSignOut();
-        setAuthError("Your session expired. Please sign in with Google again.");
+        setAuthError("Your session expired. Please sign in again.");
         return;
       }
       if (fallbackAlertPrefix) {
@@ -151,6 +179,15 @@ function App() {
     },
     [handleSignOut]
   );
+
+  function completeSignIn(data) {
+    setAuthToken(data.token);
+    writeStoredUser(data.user || null);
+    setAuthTokenState(data.token);
+    setCurrentUser(data.user || null);
+    setProfileMenuOpen(false);
+    setIsLoading(true);
+  }
 
   async function handleGoogleSuccess(credentialResponse) {
     const credential = credentialResponse?.credential;
@@ -165,13 +202,31 @@ function App() {
 
     try {
       const data = await signInWithGoogle(credential);
-      setAuthToken(data.token);
-      writeStoredUser(data.user || null);
-      setAuthTokenState(data.token);
-      setCurrentUser(data.user || null);
-      setIsLoading(true);
+      completeSignIn(data);
     } catch (err) {
       setAuthError(err.message || "Google sign-in failed.");
+    } finally {
+      setIsSigningIn(false);
+    }
+  }
+
+  async function handleEmailSignIn(event) {
+    event.preventDefault();
+    const trimmed = emailInput.trim();
+    if (!trimmed) {
+      setAuthError("Please enter an email or Gmail address.");
+      return;
+    }
+
+    setIsSigningIn(true);
+    setAuthError("");
+
+    try {
+      const data = await signInWithEmail(trimmed);
+      completeSignIn(data);
+      setEmailInput("");
+    } catch (err) {
+      setAuthError(err.message || "Email sign-in failed.");
     } finally {
       setIsSigningIn(false);
     }
@@ -644,41 +699,86 @@ function App() {
             ))}
 
           {authToken && (
-            <>
-              {(currentUser?.name || currentUser?.email) && (
-                <span
-                  title={
-                    currentUser.name && currentUser.email
-                      ? `${currentUser.name} (${currentUser.email})`
-                      : currentUser.name || currentUser.email
-                  }
-                  aria-label={currentUser.name || currentUser.email}
-                  style={{
-                    width: "34px",
-                    height: "34px",
-                    borderRadius: "9999px",
-                    background: "#4f46e5",
-                    color: "#ffffff",
-                    fontSize: "13px",
-                    fontWeight: 700,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                    userSelect: "none",
-                  }}
-                >
-                  {getUserInitials(currentUser)}
-                </span>
-              )}
+            <div ref={profileMenuRef} style={{ position: "relative" }}>
               <button
                 type="button"
-                className="save-button"
-                onClick={handleSignOut}
+                title={
+                  currentUser?.name && currentUser?.email
+                    ? `${currentUser.name} (${currentUser.email})`
+                    : currentUser?.name || currentUser?.email || "Account menu"
+                }
+                aria-label="Account menu"
+                aria-expanded={profileMenuOpen}
+                onClick={() => setProfileMenuOpen((prev) => !prev)}
+                style={{
+                  width: "34px",
+                  height: "34px",
+                  borderRadius: "9999px",
+                  background: "#4f46e5",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  border: "none",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  userSelect: "none",
+                }}
               >
-                Sign Out
+                {getUserInitials(currentUser)}
               </button>
-            </>
+
+              {profileMenuOpen && (
+                <div
+                  role="menu"
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    top: "calc(100% + 8px)",
+                    minWidth: "210px",
+                    padding: "12px",
+                    borderRadius: "12px",
+                    background: "#ffffff",
+                    boxShadow: "0 10px 25px rgba(15, 23, 42, 0.14)",
+                    border: "1px solid #e2e8f0",
+                    zIndex: 50,
+                    textAlign: "left",
+                  }}
+                >
+                  {(currentUser?.name || currentUser?.email) && (
+                    <div
+                      style={{
+                        paddingBottom: "10px",
+                        marginBottom: "10px",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      {currentUser.name && (
+                        <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>
+                          {currentUser.name}
+                        </div>
+                      )}
+                      {currentUser.email && (
+                        <div style={{ fontSize: "12px", color: "#64748b", wordBreak: "break-word" }}>
+                          {currentUser.email}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="save-button"
+                    onClick={handleSignOut}
+                    style={{ width: "100%" }}
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </nav>
       </header>
@@ -699,7 +799,7 @@ function App() {
             <p className="eyebrow">WELCOME TO TRIPPIN</p>
             <h1 style={{ marginBottom: "8px" }}>Sign in to your trips</h1>
             <p style={{ color: "#64748b", marginBottom: "24px" }}>
-              Sign in with Google to manage your trips, itineraries, and budget.
+              Sign in with Google or enter an email / Gmail address to manage your trips, itineraries, and budget.
             </p>
             <div style={{ display: "flex", justifyContent: "center" }}>
               <GoogleLogin
@@ -707,6 +807,49 @@ function App() {
                 onError={() => setAuthError("Google sign-in was cancelled or failed.")}
               />
             </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                margin: "20px 0",
+                color: "#94a3b8",
+                fontSize: "12px",
+              }}
+            >
+              <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
+              <span>OR</span>
+              <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
+            </div>
+
+            <form
+              onSubmit={handleEmailSignIn}
+              style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+            >
+              <input
+                type="email"
+                value={emailInput}
+                onChange={(event) => setEmailInput(event.target.value)}
+                placeholder="Enter email or Gmail (e.g. name@gmail.com)"
+                aria-label="Email or Gmail address"
+                disabled={isSigningIn}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  fontSize: "14px",
+                }}
+              />
+              <button
+                type="submit"
+                className="add-button"
+                disabled={isSigningIn}
+              >
+                Continue with Email
+              </button>
+            </form>
+
             {isSigningIn && (
               <p style={{ color: "#64748b", marginTop: "16px" }}>Signing in...</p>
             )}

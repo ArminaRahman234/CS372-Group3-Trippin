@@ -6,6 +6,14 @@ const prisma = require('../db');
 const router = express.Router();
 const client = new OAuth2Client();
 
+function signSessionToken(user, jwtSecret) {
+  return jwt.sign(
+    { userId: user.id, email: user.email },
+    jwtSecret,
+    { expiresIn: '7d' }
+  );
+}
+
 router.post('/google', async (req, res) => {
   const { credential } = req.body || {};
   if (!credential || typeof credential !== 'string') {
@@ -60,11 +68,52 @@ router.post('/google', async (req, res) => {
     }
   }
 
-  const token = jwt.sign(
-    { userId: user.id, email: user.email },
-    jwtSecret,
-    { expiresIn: '7d' }
-  );
+  const token = signSessionToken(user, jwtSecret);
+
+  res.json({
+    token,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+    },
+  });
+});
+
+router.post('/email', async (req, res) => {
+  const emailLoginEnabled =
+    process.env.NODE_ENV !== 'production' || process.env.ALLOW_EMAIL_LOGIN === 'true';
+  if (!emailLoginEnabled) {
+    return res.status(403).json({ error: 'Email-only sign-in is disabled in production' });
+  }
+
+  const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!rawEmail || !emailRegex.test(rawEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address' });
+  }
+
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
+    return res.status(500).json({ error: 'Server auth configuration is incomplete' });
+  }
+
+  const localPart = rawEmail.split('@')[0] || 'Traveler';
+  const fallbackName = localPart
+    .replace(/[._-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
+  let user = await prisma.user.findUnique({ where: { email: rawEmail } });
+  if (!user) {
+    user = await prisma.user.create({
+      data: {
+        email: rawEmail,
+        name: fallbackName,
+      },
+    });
+  }
+
+  const token = signSessionToken(user, jwtSecret);
 
   res.json({
     token,
