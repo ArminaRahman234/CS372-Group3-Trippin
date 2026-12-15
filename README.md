@@ -16,6 +16,12 @@ Users can create trips, organize itinerary items, explore locations on an intera
 
 ## ✨ Features
 
+### 🔐 User Accounts & Authentication
+
+* Sign in with Google OAuth or email
+* Keep trips, itineraries, and budgets scoped to your account
+* View account details and sign out from the navbar profile menu
+
 ### 🧳 Trip Management
 
 * Create a trip with a title, starting location, destination, and travel dates
@@ -71,6 +77,7 @@ Users can create trips, organize itinerary items, explore locations on an intera
 * Vite
 * Tailwind CSS
 * `@react-google-maps/api`
+* `@react-oauth/google`
 * JavaScript
 * HTML/CSS
 
@@ -79,6 +86,8 @@ Users can create trips, organize itinerary items, explore locations on an intera
 * Node.js
 * Express.js
 * REST API
+* `google-auth-library`
+* `jsonwebtoken`
 
 ### Database
 
@@ -200,13 +209,16 @@ Front-end (`client/.env` — Vite requires the `VITE_` prefix):
 ```env
 VITE_API_URL=http://localhost:5000/api
 VITE_GOOGLE_MAPS_API_KEY=your_google_maps_api_key
+VITE_GOOGLE_CLIENT_ID=your_google_oauth_client_id
 ```
 
-Back-end (server/.env):
+Back-end (`server/.env`):
 
 ```env
 DATABASE_URL=your_postgresql_database_url
 GOOGLE_MAPS_API_KEY=your_google_maps_api_key
+GOOGLE_CLIENT_ID=your_google_oauth_client_id
+JWT_SECRET=your_jwt_secret
 PORT=5000
 ```
 

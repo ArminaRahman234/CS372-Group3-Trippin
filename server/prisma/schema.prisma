@@ -22,8 +22,9 @@ enum ExpenseCategory {
 
 model User {
   id        String   @id @default(uuid())
+  googleId  String?  @unique
   email     String   @unique
-  name      String
+  name      String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

@@ -3,6 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const prisma = require('./db');
+const authRoutes = require('./routes/auth');
 const tripRoutes = require('./routes/trips');
 
 // creates the server object
@@ -27,6 +28,9 @@ app.get('/api/health/db', async (req, res) => {
     res.status(503).json({ status: 'error', database: 'unreachable' });
   }
 });
+
+// authentication
+app.use('/api/auth', authRoutes);
 
 // trips and their itinerary items
 app.use('/api/trips', tripRoutes);
